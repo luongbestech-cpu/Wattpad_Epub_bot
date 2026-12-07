@@ -40,6 +40,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             "text/html; charset=utf-8"
         )
         self.end_headers()
+
         self.wfile.write(
             "Bot Truyen đang hoạt động!".encode("utf-8")
         )
@@ -105,12 +106,11 @@ def get_content(url, retries=3, delay=2):
                     "lxml"
                 )
 
-            elif res.status_code in [403, 429, 503]:
-                print(
-                    f"Website trả mã {res.status_code}. "
-                    f"Thử lại lần {attempt + 1}"
-                )
+            print(
+                f"[HTTP] {res.status_code}: {url}"
+            )
 
+            if res.status_code in [403, 429, 503]:
                 time.sleep(
                     delay * (attempt + 1)
                 )
@@ -143,7 +143,6 @@ def extract_chapter_number(name, url=""):
     text = path + " " + name
     lower = text.lower()
 
-    # Giới thiệu / văn án
     if any(x in lower for x in [
         "gioi-thieu",
         "giới thiệu",
@@ -153,7 +152,6 @@ def extract_chapter_number(name, url=""):
     ]):
         return -1
 
-    # Ngoại truyện
     is_extra = any(x in lower for x in [
         "ngoai-truyen",
         "ngoại-truyện",
@@ -161,7 +159,6 @@ def extract_chapter_number(name, url=""):
         "ngoai truyen"
     ])
 
-    # Ưu tiên lấy số cạnh chữ chương
     match = re.search(
         r"(?:chuong|chương|chapter)[\s_\-/]*(\d+)",
         text,
@@ -207,18 +204,16 @@ def get_chapters(url):
     )
 
     if og_title and og_title.get("content"):
-
-        title = og_title["content"]
+        title = og_title["content"].strip()
 
     else:
-
         title_el = (
             soup.select_one("h1")
             or soup.title
         )
 
         title = (
-            title_el.get_text(strip=True)
+            title_el.get_text(" ", strip=True)
             if title_el
             else "Truyện"
         )
@@ -261,7 +256,6 @@ def get_chapters(url):
         )
 
         if img_el:
-
             cover_url = (
                 img_el.get("data-src")
                 or img_el.get("data-original")
@@ -307,11 +301,9 @@ def get_chapters(url):
 
         path = unquote(parsed.path)
 
-        # Chỉ lấy link thuộc website truyện
         if host != base_host:
             return
 
-        # Nhận diện URL chương
         if (
             "/chuong/" not in path.lower()
             and not re.search(
@@ -405,7 +397,6 @@ def get_chapters(url):
         found.values()
     )
 
-    # Sắp xếp tăng dần theo số chương
     chapters.sort(
         key=lambda x: (
             x["number"],
@@ -456,19 +447,107 @@ def get_chapters(url):
 
 
 # ============================================================
-# 6. TẢI NỘI DUNG TỪNG CHƯƠNG
+# 6. LẤY TÊN CHƯƠNG CÓ DẤU TỪ TRANG ĐỌC
 # ============================================================
 
-def download_chap(url):
+def get_chapter_title(soup, fallback=""):
+
+    selectors = [
+        "h1.entry-title",
+        ".entry-title",
+        ".chapter-title",
+        ".chapter-name",
+        ".post-title",
+        "article h1",
+        "article h2",
+        "h1",
+        "h2"
+    ]
+
+    for selector in selectors:
+
+        element = soup.select_one(selector)
+
+        if not element:
+            continue
+
+        name = element.get_text(
+            " ",
+            strip=True
+        )
+
+        if (
+            name
+            and len(name) < 200
+            and not re.search(
+                r"đăng nhập|bình luận|trang chủ",
+                name,
+                re.I
+            )
+        ):
+
+            return html.unescape(
+                name
+            ).strip()
+
+    # Open Graph
+    og_title = soup.find(
+        "meta",
+        property="og:title"
+    )
+
+    if og_title and og_title.get("content"):
+
+        name = html.unescape(
+            og_title["content"]
+        ).strip()
+
+        if name:
+            return name
+
+    # Title HTML
+    if soup.title:
+
+        name = soup.title.get_text(
+            " ",
+            strip=True
+        )
+
+        if name:
+            return html.unescape(
+                name
+            ).strip()
+
+    return fallback or "Chương chưa rõ tên"
+
+
+# ============================================================
+# 7. TẢI NỘI DUNG TỪNG CHƯƠNG
+# ============================================================
+
+def download_chap(url, fallback_name=""):
 
     soup = get_content(url)
 
     if not soup:
+
         print(
             "Không tải được chương:",
             url
         )
-        return None
+
+        return None, fallback_name
+
+    # Lấy tên chương từ trang đọc
+    chapter_title = get_chapter_title(
+        soup,
+        fallback_name
+    )
+
+    print(
+        "[TÊN CHƯƠNG]",
+        chapter_title
+    )
 
     container = (
         soup.select_one(".entry-content")
@@ -546,18 +625,18 @@ def download_chap(url):
         ):
             continue
 
-        valid_p.append(
-            str(p)
-        )
+        valid_p.append(str(p))
 
     if valid_p:
-        return "".join(valid_p)
+        content = "".join(valid_p)
+    else:
+        content = str(container)
 
-    return str(container)
+    return content, chapter_title
 
 
 # ============================================================
-# 7. TẢI VÀ TẠO FILE EPUB
+# 8. TẢI VÀ TẠO FILE EPUB
 # ============================================================
 
 def create_epub_file(
@@ -666,7 +745,7 @@ def create_epub_file(
 
 
 # ============================================================
-# 8. XỬ LÝ TIN NHẮN TELEGRAM
+# 9. XỬ LÝ TIN NHẮN TELEGRAM
 # ============================================================
 
 async def handle_message(
@@ -721,12 +800,21 @@ async def handle_message(
     # Tải nội dung từng chương
     for i, c in enumerate(chapters):
 
-        content = await asyncio.to_thread(
+        content, actual_name = await asyncio.to_thread(
             download_chap,
-            c["url"]
+            c["url"],
+            c["name"]
         )
 
         results[i] = content
+
+        # Cập nhật tên chương lấy từ trang đọc
+        if actual_name:
+            c["name"] = actual_name
+
+        print(
+            f"[CHƯƠNG {i + 1}] {c['name']}"
+        )
 
         if (
             i % 5 == 0
@@ -815,15 +903,10 @@ async def handle_message(
 
 
 # ============================================================
-# 9. KHỞI ĐỘNG BOT
+# 10. KHỞI ĐỘNG BOT
 # ============================================================
 
 def main():
-
-    threading.Thread(
-        target=run_web_server,
-        daemon=True
-    ).start()
 
     if not BOT_TOKEN:
 
@@ -832,6 +915,11 @@ def main():
         )
 
         return
+
+    threading.Thread(
+        target=run_web_server,
+        daemon=True
+    ).start()
 
     app = (
         Application.builder()
