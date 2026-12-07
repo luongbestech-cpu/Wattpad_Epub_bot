@@ -6,7 +6,6 @@ import html
 import threading
 import time
 
-from io import BytesIO
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import (
     urldefrag,
@@ -18,7 +17,6 @@ from urllib.parse import (
 import cloudscraper
 from bs4 import BeautifulSoup
 from ebooklib import epub
-from PIL import Image, ImageOps
 
 from telegram import Update
 from telegram.ext import (
@@ -27,7 +25,6 @@ from telegram.ext import (
     MessageHandler,
     filters
 )
-
 
 # ============================================================
 # 1. WEB SERVER CHO RENDER
@@ -58,7 +55,6 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
-
 def run_web_server():
     port = int(os.environ.get("PORT", 10000))
 
@@ -68,7 +64,6 @@ def run_web_server():
     )
 
     server.serve_forever()
-
 
 # ============================================================
 # 2. CẤU HÌNH BOT
@@ -86,7 +81,6 @@ scraper = cloudscraper.create_scraper(
         "desktop": True
     }
 )
-
 
 # ============================================================
 # 3. LẤY HTML WEBSITE
@@ -126,7 +120,6 @@ def get_content(url, retries=3, delay=2):
             time.sleep(delay)
 
     return None
-
 
 # ============================================================
 # 4. XÁC ĐỊNH SỐ CHƯƠNG
@@ -185,7 +178,6 @@ def extract_chapter_number(name, url=""):
         return 100000 + number
 
     return number
-
 
 # ============================================================
 # 5. LẤY DANH SÁCH CHƯƠNG
@@ -447,7 +439,6 @@ def get_chapters(url):
 
     return chapters, title, cover_url
 
-
 # ============================================================
 # 6. LẤY TÊN CHƯƠNG CÓ DẤU TỪ TRANG ĐỌC
 # ============================================================
@@ -521,7 +512,6 @@ def get_chapter_title(soup, fallback=""):
             ).strip()
 
     return fallback or "Chương chưa rõ tên"
-
 
 # ============================================================
 # 7. TẢI NỘI DUNG TỪNG CHƯƠNG
@@ -636,185 +626,8 @@ def download_chap(url, fallback_name=""):
 
     return content, chapter_title
 
-
 # ============================================================
-# 8. CHUYỂN ẢNH BÌA THÀNH JPEG THỰC SỰ
-# ============================================================
-
-def get_cover_jpeg(cover_url):
-
-    if not cover_url:
-        return None
-
-    try:
-
-        response = scraper.get(
-            cover_url,
-            timeout=20
-        )
-
-        if response.status_code != 200:
-            print(
-                "Không tải được ảnh bìa:",
-                response.status_code
-            )
-            return None
-
-        # Đọc ảnh bằng Pillow, không phụ thuộc đuôi file
-        image = Image.open(
-            BytesIO(response.content)
-        )
-
-        image.seek(0)
-
-        # Xoay ảnh theo EXIF nếu cần
-        image = ImageOps.exif_transpose(image)
-
-        # Chuyển sang RGB để lưu JPEG
-        image = image.convert("RGB")
-
-        output = BytesIO()
-
-        image.save(
-            output,
-            format="JPEG",
-            quality=92,
-            optimize=True
-        )
-
-        jpeg_data = output.getvalue()
-
-        # Kiểm tra lại dữ liệu JPEG
-        check_image = Image.open(
-            BytesIO(jpeg_data)
-        )
-
-        if check_image.format != "JPEG":
-            print("Ảnh bìa không phải JPEG hợp lệ.")
-            return None
-
-        check_image.verify()
-
-        print(
-            "Đã chuyển ảnh bìa thành JPEG:",
-            len(jpeg_data),
-            "bytes"
-        )
-
-        return jpeg_data
-
-    except Exception as e:
-
-        print(
-            "Lỗi xử lý ảnh bìa:",
-            e
-        )
-
-        return None
-
-
-# ============================================================
-# 9. CSS CĂN LỀ CHO KINDLE
-# ============================================================
-
-def create_book_css():
-
-    css = """
-    body {
-        margin-left: 5%;
-        margin-right: 5%;
-        padding: 0;
-        text-align: justify;
-        line-height: 1.6;
-        font-size: 1em;
-    }
-
-    p {
-        margin-top: 0.5em;
-        margin-bottom: 0.5em;
-        text-indent: 1.5em;
-        text-align: justify;
-        line-height: 1.6;
-    }
-
-    h1, h2, h3 {
-        text-align: center;
-        font-weight: bold;
-        margin-top: 1.2em;
-        margin-bottom: 1em;
-        line-height: 1.4;
-    }
-
-    img {
-        max-width: 100%;
-        height: auto;
-    }
-    """
-
-    return epub.EpubItem(
-        uid="book-style",
-        file_name="style/book.css",
-        media_type="text/css",
-        content=css.encode("utf-8")
-    )
-
-
-# ============================================================
-# 10. TẠO TRANG BÌA EPUB
-# ============================================================
-
-def create_cover_page(cover_item):
-
-    cover_page = epub.EpubHtml(
-        title="Bìa sách",
-        file_name="cover.xhtml",
-        lang="vi"
-    )
-
-    cover_page.content = """
-    <?xml version="1.0" encoding="utf-8"?>
-    <!DOCTYPE html>
-    <html xmlns="http://www.w3.org/1999/xhtml"
-          xmlns:epub="http://www.idpf.org/2007/ops"
-          lang="vi"
-          xml:lang="vi">
-
-    <head>
-        <title>Bìa sách</title>
-        <meta charset="utf-8" />
-        <style type="text/css">
-            html, body {
-                margin: 0;
-                padding: 0;
-                text-align: center;
-            }
-
-            img {
-                display: block;
-                max-width: 100%;
-                max-height: 100%;
-                width: auto;
-                height: auto;
-                margin: 0 auto;
-            }
-        </style>
-    </head>
-
-    <body>
-        <div>
-            <img src="images/cover.jpg"
-                 alt="Bìa sách" />
-        </div>
-    </body>
-
-    </html>
-    """
-
-    return cover_page
-
-
-# ============================================================
-# 11. TẠO FILE EPUB
+# 8. TẢI VÀ TẠO FILE EPUB
 # ============================================================
 
 def create_epub_file(
@@ -837,82 +650,33 @@ def create_epub_file(
     book.set_title(title)
     book.set_language("vi")
 
-    # --------------------------------------------------------
-    # ẢNH BÌA
-    # --------------------------------------------------------
-
-    cover_page = None
-
-    cover_data = get_cover_jpeg(
-        cover_url
-    )
-
-    if cover_data:
+    # Tải ảnh bìa
+    if cover_url:
 
         try:
 
-            cover_item = epub.EpubItem(
-                uid="cover-image",
-                file_name="images/cover.jpg",
-                media_type="image/jpeg",
-                content=cover_data
+            img_res = scraper.get(
+                cover_url,
+                timeout=15
             )
 
-            # Đánh dấu đây là ảnh bìa EPUB 3
-            cover_item.properties = [
-                "cover-image"
-            ]
+            if img_res.status_code == 200:
 
-            book.add_item(cover_item)
+                book.set_cover(
+                    "cover.jpg",
+                    img_res.content
+                )
 
-            # Metadata ảnh bìa EPUB 2
-            book.add_metadata(
-                "OPF",
-                "meta",
-                "",
-                {
-                    "name": "cover",
-                    "content": "cover-image"
-                }
-            )
-
-            # Tạo trang bìa riêng
-            cover_page = create_cover_page(
-                cover_item
-            )
-
-            book.add_item(cover_page)
-
-            print(
-                "Đã thêm ảnh bìa và metadata vào EPUB."
-            )
+                print(
+                    "Đã thiết lập ảnh bìa thành công!"
+                )
 
         except Exception as e:
 
             print(
-                "Lỗi thiết lập ảnh bìa EPUB:",
+                "Lỗi tải ảnh bìa:",
                 e
             )
-
-            cover_page = None
-
-    else:
-
-        print(
-            "Không có ảnh bìa hợp lệ, tiếp tục tạo EPUB không bìa."
-        )
-
-    # --------------------------------------------------------
-    # CSS CĂN LỀ
-    # --------------------------------------------------------
-
-    book_css = create_book_css()
-
-    book.add_item(book_css)
-
-    # --------------------------------------------------------
-    # TẠO CÁC CHƯƠNG
-    # --------------------------------------------------------
 
     chapters_list = []
 
@@ -923,21 +687,16 @@ def create_epub_file(
         if not content:
             continue
 
-        chapter_title = c["name"]
-
         chap = epub.EpubHtml(
-            title=chapter_title,
+            title=c["name"],
             file_name=f"chap_{i + 1}.xhtml",
             lang="vi"
         )
 
         chap.content = (
-            f"<h2>{html.escape(chapter_title)}</h2>"
+            f"<h2>{html.escape(c['name'])}</h2>"
             f"{content}"
         )
-
-        # Gắn CSS vào từng chương
-        chap.add_item(book_css)
 
         book.add_item(chap)
 
@@ -946,24 +705,11 @@ def create_epub_file(
     if not chapters_list:
         return None, 0
 
-    # --------------------------------------------------------
-    # MỤC LỤC VÀ THỨ TỰ ĐỌC
-    # --------------------------------------------------------
-
     book.toc = tuple(chapters_list)
 
-    # Đưa trang bìa lên đầu spine
-    if cover_page:
-
-        book.spine = (
-            [cover_page, "nav"] + chapters_list
-        )
-
-    else:
-
-        book.spine = (
-            ["nav"] + chapters_list
-        )
+    book.spine = (
+        ["nav"] + chapters_list
+    )
 
     book.add_item(
         epub.EpubNcx()
@@ -972,10 +718,6 @@ def create_epub_file(
     book.add_item(
         epub.EpubNav()
     )
-
-    # --------------------------------------------------------
-    # LƯU FILE
-    # --------------------------------------------------------
 
     safe_title = re.sub(
         r'[\\/*?:"<>|]',
@@ -990,26 +732,10 @@ def create_epub_file(
         book
     )
 
-    print(
-        "ĐÃ TẠO EPUB:",
-        file_out
-    )
-
-    print(
-        "SỐ CHƯƠNG:",
-        len(chapters_list)
-    )
-
-    print(
-        "CÓ TRANG BÌA:",
-        bool(cover_page)
-    )
-
     return file_out, len(chapters_list)
 
-
 # ============================================================
-# 12. XỬ LÝ TIN NHẮN TELEGRAM
+# 9. XỬ LÝ TIN NHẮN TELEGRAM
 # ============================================================
 
 async def handle_message(
@@ -1165,9 +891,8 @@ async def handle_message(
 
     await status.delete()
 
-
 # ============================================================
-# 13. KHỞI ĐỘNG BOT
+# 10. KHỞI ĐỘNG BOT
 # ============================================================
 
 def main():
@@ -1203,7 +928,6 @@ def main():
     app.run_polling(
         drop_pending_updates=True
     )
-
 
 if __name__ == "__main__":
     main()
