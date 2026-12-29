@@ -174,13 +174,24 @@ def extract_chapter_number(name, url=""):
 
     if match:
         number = int(match.group(1))
+
     else:
-        match = re.search(r"\b(\d+)\b", name)
+        # HỖ TRỢ WORDPRESS.COM: quyen-luyen-phu-thanh-c1
+        match = re.search(
+            r"(?:^|[-_/])c(\d+)(?:[-_/]|$)",
+            path,
+            re.IGNORECASE
+        )
 
-        if not match:
-            return 100000 if extra else 999999
+        if match:
+            number = int(match.group(1))
+        else:
+            match = re.search(r"\b(\d+)\b", name)
 
-        number = int(match.group(1))
+            if not match:
+                return 100000 if extra else 999999
+
+            number = int(match.group(1))
 
     return 100000 + number if extra else number
 
@@ -199,12 +210,12 @@ def is_thaigo(url):
     return host.endswith("thaigo666.com")
 
 
+def is_wordpress_com(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "wordpress.com" or host.endswith(".wordpress.com")
+
+
 def is_update_link(anchor):
-    """
-    Nhận diện link 'Chương mới cập nhật' trên Muahecove.
-    Chỉ kiểm tra bản thân link và các khối cha gần nhất,
-    tránh loại nhầm toàn bộ danh sách chương.
-    """
 
     own_text = anchor.get_text(" ", strip=True).lower()
 
@@ -239,7 +250,6 @@ def is_update_link(anchor):
         ):
             return True
 
-        # Chỉ xét text khối cha nhỏ, không xét cả vùng danh sách lớn.
         parent_text = current.get_text(" ", strip=True).lower()
 
         if len(parent_text) <= 120 and any(
@@ -251,6 +261,7 @@ def is_update_link(anchor):
 
 
 def chapter_looks_valid(name, path):
+
     text = (str(name or "") + " " + str(path or "")).lower()
 
     if is_extra_chapter(name, path):
@@ -272,11 +283,32 @@ def get_chapters(url):
         return [], "Truyện", None
 
     parsed_story = urlparse(url)
+
     story_host = (
         parsed_story.hostname or ""
     ).lower().removeprefix("www.")
 
-    story_slug = parsed_story.path.rstrip("/").split("/")[-1].lower()
+    story_slug = (
+        parsed_story.path.rstrip("/").split("/")[-1].lower()
+    )
+
+    # WordPress.com thường rút gọn slug chương.
+    # Lấy 4 phần đầu của slug truyện để đối chiếu.
+    story_slug_parts = story_slug.split("-")
+
+    wordpress_c_prefix = (
+        "-".join(story_slug_parts[:4])
+        if len(story_slug_parts) >= 4
+        else story_slug
+    )
+
+    wordpress_story = is_wordpress_com(url)
+
+    log("[STORY HOST]", story_host)
+    log("[STORY SLUG]", story_slug)
+
+    if wordpress_story:
+        log("[WORDPRESS C PREFIX]", wordpress_c_prefix)
 
     # Tên truyện
     og_title = soup.find("meta", property="og:title")
@@ -372,7 +404,7 @@ def get_chapters(url):
 
         # ----------------------------------------------------
         # FIX 1: MUAHECOVE
-        # Bỏ link có nhãn "Chương mới cập nhật".
+        # Bỏ link "Chương mới cập nhật".
         # ----------------------------------------------------
 
         if is_muahecove(url) and anchor is not None:
@@ -383,15 +415,11 @@ def get_chapters(url):
         # ----------------------------------------------------
         # FIX 2: THAIGO666
         # Chỉ nhận URL WordPress có slug truyện hiện tại.
-        # Ví dụ:
-        # thai-hanh-dao-chuong-1
-        # thai-hanh-dao-phien-ngoai-1
         # ----------------------------------------------------
 
         if is_thaigo(url):
 
             if not path_lower.startswith("/20"):
-                # Vẫn cho phép dạng URL chương cũ.
                 pass
             else:
                 slug = path_lower.rstrip("/").split("/")[-1]
@@ -410,6 +438,48 @@ def get_chapters(url):
                     slug
                 ):
                     return
+
+        # ----------------------------------------------------
+        # FIX 3: WORDPRESS.COM DẠNG -c1, -c2...
+        #
+        # Ví dụ:
+        # /2020/06/08/quyen-luyen-phu-thanh-c1/
+        #
+        # Chỉ nhận link:
+        # - Cùng website WordPress.com
+        # - Có dạng đường dẫn ngày tháng
+        # - Slug bắt đầu bằng tiền tố truyện hiện tại
+        # - Kết thúc bằng -c + số chương
+        #
+        # Không nhận tùy tiện chương của truyện khác.
+        # ----------------------------------------------------
+
+        is_wordpress_c_main = False
+
+        if wordpress_story:
+
+            chapter_slug = (
+                path_lower.rstrip("/").split("/")[-1]
+            )
+
+            dated_path = bool(re.match(
+                r"^/\d{4}/\d{1,2}/\d{1,2}/",
+                path_lower
+            ))
+
+            is_wordpress_c_main = (
+                dated_path
+                and chapter_slug.startswith(
+                    wordpress_c_prefix + "-"
+                )
+                and bool(re.search(
+                    r"-c\d+$",
+                    chapter_slug
+                ))
+            )
+
+            if is_wordpress_c_main:
+                log("[WORDPRESS C FOUND]", chapter_slug)
 
         # ----------------------------------------------------
         # NHẬN DIỆN CÁC DẠNG URL CHƯƠNG
@@ -446,6 +516,7 @@ def get_chapters(url):
         if not (
             is_old_main
             or is_wordpress_main
+            or is_wordpress_c_main
             or is_extra
             or is_muahe_chapter
         ):
@@ -466,7 +537,10 @@ def get_chapters(url):
             "number": number,
         }
 
-    # Quét thẻ HTML
+    # --------------------------------------------------------
+    # QUÉT THẺ HTML
+    # --------------------------------------------------------
+
     for tag in soup.find_all(True):
 
         name = tag.get_text(" ", strip=True)
@@ -497,10 +571,18 @@ def get_chapters(url):
 
         patterns = [
             r"""(?:https?://[^"'<>\\\s]+)?/chuong/[^"'<>\\\s]+""",
+
             r"""(?:https?://[^"'<>\\\s]+)?/chuong-\d+[^"'<>\\\s]*""",
+
             r"""(?:https?://[^"'<>\\\s]+)?/\d{4}/\d{1,2}/\d{1,2}/[^"'<>\\\s]*-(?:chuong|chapter)-\d+[^"'<>\\\s]*""",
+
+            # WordPress.com dạng quyen-luyen-phu-thanh-c1
+            r"""(?:https?://[^"'<>\\\s]+)?/\d{4}/\d{1,2}/\d{1,2}/[^"'<>\\\s]*-c\d+[^"'<>\\\s]*""",
+
             r"""(?:https?://[^"'<>\\\s]+)?/phien-ngoai(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
+
             r"""(?:https?://[^"'<>\\\s]+)?/ngoai-truyen(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
+
             r"""(?:https?://[^"'<>\\\s]+)?/extra(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
         ]
 
@@ -512,6 +594,10 @@ def get_chapters(url):
             ):
                 link = link.rstrip("),.;]}")
                 add_chapter(link)
+
+    # --------------------------------------------------------
+    # SẮP XẾP CHƯƠNG
+    # --------------------------------------------------------
 
     chapters = list(found.values())
 
@@ -703,7 +789,6 @@ def download_cover_jpeg(cover_url):
         image = Image.open(BytesIO(response.content))
         image.load()
 
-        # Ảnh có nền trong suốt thì ghép nền trắng.
         if (
             image.mode in ("RGBA", "LA")
             or (
@@ -725,7 +810,6 @@ def download_cover_jpeg(cover_url):
         else:
             image = image.convert("RGB")
 
-        # Giảm kích thước ảnh quá lớn, giữ tỷ lệ.
         image.thumbnail(
             (1800, 2400),
             Image.Resampling.LANCZOS
@@ -783,7 +867,6 @@ def create_epub_file(
     book.set_title(title)
     book.set_language("vi")
 
-    # Ảnh bìa JPEG đúng định dạng, có cover page.
     cover_jpeg = download_cover_jpeg(cover_url)
 
     if cover_jpeg:
@@ -1106,7 +1189,6 @@ def main():
         daemon=True
     ).start()
 
-    # Tăng thời gian chờ khi upload file lớn.
     telegram_request = HTTPXRequest(
         connection_pool_size=8,
         connect_timeout=60,
