@@ -1,3 +1,4 @@
+
 import asyncio
 import os
 import re
@@ -121,36 +122,8 @@ def get_content(url, retries=3, delay=2):
     return None
 
 # ============================================================
-# 4. NHẬN DIỆN PHIÊN NGOẠI VÀ SỐ CHƯƠNG
+# 4. XÁC ĐỊNH SỐ CHƯƠNG
 # ============================================================
-
-def is_extra_chapter(name="", url=""):
-
-    text = html.unescape(
-        str(name or "") + " " + str(url or "")
-    ).lower()
-
-    text = unquote(text)
-
-    markers = [
-        "phiên ngoại",
-        "phien ngoai",
-        "phien-ngoai",
-        "phien_ngoai",
-        "ngoại truyện",
-        "ngoại-truyện",
-        "ngoai truyen",
-        "ngoai-truyen",
-        "ngoai_truyen",
-        "extra",
-        "fanwai",
-        "番外"
-    ]
-
-    return any(
-        marker in text
-        for marker in markers
-    )
 
 def extract_chapter_number(name, url=""):
 
@@ -163,8 +136,9 @@ def extract_chapter_number(name, url=""):
     )
 
     text = path + " " + name
+    lower = text.lower()
 
-    if any(x in text.lower() for x in [
+    if any(x in lower for x in [
         "gioi-thieu",
         "giới thiệu",
         "van-an",
@@ -173,17 +147,15 @@ def extract_chapter_number(name, url=""):
     ]):
         return -1
 
-    extra = is_extra_chapter(
-        name,
-        url
-    )
+    is_extra = any(x in lower for x in [
+        "ngoai-truyen",
+        "ngoại-truyện",
+        "extra",
+        "ngoai truyen"
+    ])
 
     match = re.search(
-        r"(?:chuong|chương|chapter|"
-        r"phiên[\s_-]*ngoại|phien[\s_-]*ngoai|"
-        r"ngoại[\s_-]*truyện|ngoai[\s_-]*truyen|"
-        r"extra|fanwai)"
-        r"[\s_\-/]*(\d+)",
+        r"(?:chuong|chương|chapter)[\s_\-/]*(\d+)",
         text,
         re.IGNORECASE
     )
@@ -198,14 +170,11 @@ def extract_chapter_number(name, url=""):
         )
 
         if not match:
-            if extra:
-                return 100000
-
             return 999999
 
         number = int(match.group(1))
 
-    if extra:
+    if is_extra:
         return 100000 + number
 
     return number
@@ -329,21 +298,14 @@ def get_chapters(url):
         if host != base_host:
             return
 
-        is_extra = is_extra_chapter(
-            chapter_name,
-            full_url
-        )
-
-        is_main_chapter = (
-            "/chuong/" in path.lower()
-            or re.search(
+        if (
+            "/chuong/" not in path.lower()
+            and not re.search(
                 r"/chuong[-_/]\d+",
                 path,
                 re.IGNORECASE
             )
-        )
-
-        if not is_main_chapter and not is_extra:
+        ):
             return
 
         number = extract_chapter_number(
@@ -351,7 +313,7 @@ def get_chapters(url):
             full_url
         )
 
-        if number == 999999 or number == -1:
+        if number == 999999:
             return
 
         if not chapter_name:
@@ -406,10 +368,7 @@ def get_chapters(url):
 
     patterns = [
         r"""(?:https?://[^"'<>\\\s]+)?/chuong/[^"'<>\\\s]+""",
-        r"""(?:https?://[^"'<>\\\s]+)?/chuong-\d+[^"'<>\\\s]*""",
-        r"""(?:https?://[^"'<>\\\s]+)?/phien-ngoai(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
-        r"""(?:https?://[^"'<>\\\s]+)?/ngoai-truyen(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
-        r"""(?:https?://[^"'<>\\\s]+)?/extra(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?"""
+        r"""(?:https?://[^"'<>\\\s]+)?/chuong-\d+[^"'<>\\\s]*"""
     ]
 
     for pattern in patterns:
@@ -448,11 +407,6 @@ def get_chapters(url):
         )
     )
 
-    extra_count = sum(
-        1 for c in chapters
-        if c["number"] >= 100000
-    )
-
     if main_numbers:
 
         expected = set(
@@ -470,7 +424,6 @@ def get_chapters(url):
         print("TRUYỆN:", title)
         print("TỔNG LINK CHƯƠNG:", len(chapters))
         print("SỐ CHƯƠNG CHÍNH:", len(main_numbers))
-        print("SỐ PHIÊN NGOẠI:", extra_count)
         print("CHƯƠNG ĐẦU:", main_numbers[0])
         print("CHƯƠNG CUỐI:", main_numbers[-1])
         print("CHƯƠNG THIẾU:", missing)
@@ -577,6 +530,7 @@ def download_chap(url, fallback_name=""):
 
         return None, fallback_name
 
+    # Lấy tên chương từ trang đọc
     chapter_title = get_chapter_title(
         soup,
         fallback_name
@@ -606,7 +560,7 @@ def download_chap(url, fallback_name=""):
     if not container:
         container = soup
 
-    # Chỉ loại bỏ thành phần giao diện
+    # Loại bỏ thành phần không cần thiết
     for garbage in container.select(
         ".entry-header, "
         ".post-info, "
@@ -623,28 +577,52 @@ def download_chap(url, fallback_name=""):
 
         garbage.decompose()
 
-    # Giữ nguyên toàn bộ HTML nội dung.
-    # Không lọc đoạn văn theo từ khóa.
-    content = container.decode_contents().strip()
+    paragraphs = container.find_all("p")
 
-    if not content:
+    valid_p = []
+
+    ignore_keywords = [
+        "bỏ qua nội dung",
+        "trang chủ",
+        "lượt xem:",
+        "cập nhật:",
+        "chia sẻ",
+        "thích",
+        "đang tải",
+        "có liên quan",
+        "báo lỗi",
+        "khám phá thêm",
+        "đăng nhập",
+        "bình luận",
+        "viết:",
+        "lúc",
+        "danh sách"
+    ]
+
+    for p in paragraphs:
+
+        text = p.get_text().strip()
+
+        if not text:
+            continue
+
+        lower_text = text.lower()
+
+        if (
+            any(
+                kw in lower_text
+                for kw in ignore_keywords
+            )
+            and len(text) < 80
+        ):
+            continue
+
+        valid_p.append(str(p))
+
+    if valid_p:
+        content = "".join(valid_p)
+    else:
         content = str(container)
-
-    if not content or not content.strip():
-
-        print(
-            "[NỘI DUNG RỖNG]",
-            url
-        )
-
-        return None, chapter_title
-
-    print(
-        "[NỘI DUNG] Đã lấy",
-        len(content),
-        "ký tự:",
-        chapter_title
-    )
 
     return content, chapter_title
 
@@ -754,19 +732,6 @@ def create_epub_file(
         book
     )
 
-    file_size = os.path.getsize(file_out)
-
-    print(
-        "[EPUB] Đã tạo:",
-        file_out
-    )
-
-    print(
-        "[EPUB] Dung lượng:",
-        round(file_size / 1024 / 1024, 2),
-        "MB"
-    )
-
     return file_out, len(chapters_list)
 
 # ============================================================
@@ -799,203 +764,132 @@ async def handle_message(
         ".,)"
     )
 
-    file_out = None
+    # Quét danh sách chương
+    chapters, title, cover_url = await asyncio.to_thread(
+        get_chapters,
+        story_url
+    )
 
-    try:
-
-        # Quét danh sách chương
-        chapters, title, cover_url = await asyncio.to_thread(
-            get_chapters,
-            story_url
-        )
-
-        if not chapters:
-
-            await status.edit_text(
-                "❌ Không tìm thấy chương nào. "
-                "Hãy kiểm tra lại đường dẫn truyện."
-            )
-
-            return
+    if not chapters:
 
         await status.edit_text(
-            f"📚 {title}\n"
-            f"✅ Tìm thấy {len(chapters)} chương.\n"
-            f"⏳ Đang tải nội dung..."
+            "❌ Không tìm thấy chương nào. "
+            "Hãy kiểm tra lại đường dẫn truyện."
         )
 
-        results = {}
+        return
 
-        # Tải nội dung từng chương
-        for i, c in enumerate(chapters):
+    await status.edit_text(
+        f"📚 {title}\n"
+        f"✅ Tìm thấy {len(chapters)} chương.\n"
+        f"⏳ Đang tải nội dung..."
+    )
 
-            content, actual_name = await asyncio.to_thread(
-                download_chap,
-                c["url"],
-                c["name"]
-            )
+    results = {}
 
-            results[i] = content
+    # Tải nội dung từng chương
+    for i, c in enumerate(chapters):
 
-            if actual_name:
-                c["name"] = actual_name
-
-            print(
-                f"[CHƯƠNG {i + 1}] {c['name']}"
-            )
-
-            if (
-                i % 5 == 0
-                or i == len(chapters) - 1
-            ):
-
-                pct = int(
-                    ((i + 1) / len(chapters)) * 100
-                )
-
-                try:
-
-                    await status.edit_text(
-                        f"📚 {title}\n"
-                        f"⏳ Đang tải: {pct}%\n"
-                        f"({i + 1}/{len(chapters)})"
-                    )
-
-                except Exception:
-                    pass
-
-            await asyncio.sleep(1.2)
-
-        # Kiểm tra số chương tải thành công
-        success_count = sum(
-            1 for value in results.values()
-            if value
+        content, actual_name = await asyncio.to_thread(
+            download_chap,
+            c["url"],
+            c["name"]
         )
+
+        results[i] = content
+
+        # Cập nhật tên chương lấy từ trang đọc
+        if actual_name:
+            c["name"] = actual_name
 
         print(
-            "TẢI THÀNH CÔNG:",
-            success_count,
-            "/",
-            len(chapters)
+            f"[CHƯƠNG {i + 1}] {c['name']}"
         )
 
-        if success_count == 0:
+        if (
+            i % 5 == 0
+            or i == len(chapters) - 1
+        ):
 
-            await status.edit_text(
-                "❌ Không tải được nội dung chương nào."
-            )
-
-            return
-
-        # Tạo EPUB
-        file_out, total = await asyncio.to_thread(
-            create_epub_file,
-            chapters,
-            results,
-            title,
-            cover_url
-        )
-
-        if not file_out:
-
-            await status.edit_text(
-                "❌ Không thể tạo file EPUB."
-            )
-
-            return
-
-        file_size = os.path.getsize(file_out)
-
-        print(
-            "[UPLOAD] Chuẩn bị gửi file:",
-            round(file_size / 1024 / 1024, 2),
-            "MB"
-        )
-
-        await status.edit_text(
-            "⬆️ Đang gửi file EPUB...\n"
-            "Vui lòng chờ, file có thể mất vài phút để tải lên."
-        )
-
-        # Gửi file với timeout dài hơn
-        try:
-
-            with open(file_out, "rb") as f:
-
-                await update.message.reply_document(
-                    document=f,
-                    caption=(
-                        f"✅ Hoàn tất: {title}\n"
-                        f"📖 Đã tải thành công {total}/"
-                        f"{len(chapters)} chương.\n"
-                        f"📚 Chương đã được sắp xếp tăng dần."
-                    ),
-                    connect_timeout=60,
-                    read_timeout=60,
-                    write_timeout=300,
-                    pool_timeout=60
-                )
-
-            print("[UPLOAD] Gửi EPUB thành công!")
-
-            await status.delete()
-
-        except Exception as e:
-
-            print(
-                "[UPLOAD ERROR]",
-                type(e).__name__,
-                str(e)
+            pct = int(
+                ((i + 1) / len(chapters)) * 100
             )
 
             try:
 
                 await status.edit_text(
-                    "❌ Không gửi được file EPUB.\n"
-                    f"📦 Dung lượng: "
-                    f"{round(file_size / 1024 / 1024, 2)} MB\n"
-                    f"⚠️ Lỗi: {type(e).__name__}\n"
-                    "Bạn kiểm tra lại Render Logs nhé."
+                    f"📚 {title}\n"
+                    f"⏳ Đang tải: {pct}%\n"
+                    f"({i + 1}/{len(chapters)})"
                 )
 
             except Exception:
                 pass
 
-    except Exception as e:
+        await asyncio.sleep(1.2)
 
-        print(
-            "[BOT ERROR]",
-            type(e).__name__,
-            str(e)
+    # Kiểm tra số chương tải thành công
+    success_count = sum(
+        1 for value in results.values()
+        if value
+    )
+
+    print(
+        "TẢI THÀNH CÔNG:",
+        success_count,
+        "/",
+        len(chapters)
+    )
+
+    if success_count == 0:
+
+        await status.edit_text(
+            "❌ Không tải được nội dung chương nào."
         )
 
-        try:
+        return
 
-            await status.edit_text(
-                "❌ Có lỗi trong quá trình xử lý:\n"
-                f"{type(e).__name__}: {str(e)[:500]}"
+    # Tạo EPUB
+    file_out, total = await asyncio.to_thread(
+        create_epub_file,
+        chapters,
+        results,
+        title,
+        cover_url
+    )
+
+    if not file_out:
+
+        await status.edit_text(
+            "❌ Không thể tạo file EPUB."
+        )
+
+        return
+
+    await status.edit_text(
+        "⬆️ Đang gửi file EPUB..."
+    )
+
+    try:
+
+        with open(file_out, "rb") as f:
+
+            await update.message.reply_document(
+                document=f,
+                caption=(
+                    f"✅ Hoàn tất: {title}\n"
+                    f"📖 Đã tải thành công {total}/"
+                    f"{len(chapters)} chương.\n"
+                    f"📚 Chương đã được sắp xếp tăng dần."
+                )
             )
-
-        except Exception:
-            pass
 
     finally:
 
-        if file_out and os.path.exists(file_out):
+        if os.path.exists(file_out):
+            os.remove(file_out)
 
-            try:
-                os.remove(file_out)
-
-                print(
-                    "[CLEANUP] Đã xóa file EPUB tạm."
-                )
-
-            except Exception as e:
-
-                print(
-                    "[CLEANUP ERROR]",
-                    e
-                )
+    await status.delete()
 
 # ============================================================
 # 10. KHỞI ĐỘNG BOT
