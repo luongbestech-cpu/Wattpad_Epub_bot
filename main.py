@@ -55,6 +55,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
+
 def run_web_server():
     port = int(os.environ.get("PORT", 10000))
 
@@ -64,6 +65,7 @@ def run_web_server():
     )
 
     server.serve_forever()
+
 
 # ============================================================
 # 2. CẤU HÌNH BOT
@@ -81,6 +83,7 @@ scraper = cloudscraper.create_scraper(
         "desktop": True
     }
 )
+
 
 # ============================================================
 # 3. LẤY HTML WEBSITE
@@ -121,9 +124,39 @@ def get_content(url, retries=3, delay=2):
 
     return None
 
+
 # ============================================================
-# 4. XÁC ĐỊNH SỐ CHƯƠNG
+# 4. NHẬN DIỆN PHIÊN NGOẠI VÀ SỐ CHƯƠNG
 # ============================================================
+
+def is_extra_chapter(name="", url=""):
+
+    text = html.unescape(
+        str(name or "") + " " + str(url or "")
+    ).lower()
+
+    text = unquote(text)
+
+    markers = [
+        "phiên ngoại",
+        "phien ngoai",
+        "phien-ngoai",
+        "phien_ngoai",
+        "ngoại truyện",
+        "ngoại-truyện",
+        "ngoai truyen",
+        "ngoai-truyen",
+        "ngoai_truyen",
+        "extra",
+        "fanwai",
+        "番外"
+    ]
+
+    return any(
+        marker in text
+        for marker in markers
+    )
+
 
 def extract_chapter_number(name, url=""):
 
@@ -147,15 +180,18 @@ def extract_chapter_number(name, url=""):
     ]):
         return -1
 
-    is_extra = any(x in lower for x in [
-        "ngoai-truyen",
-        "ngoại-truyện",
-        "extra",
-        "ngoai truyen"
-    ])
+    extra = is_extra_chapter(
+        name,
+        url
+    )
 
+    # Nhận diện số chương chính hoặc số phiên ngoại
     match = re.search(
-        r"(?:chuong|chương|chapter)[\s_\-/]*(\d+)",
+        r"(?:chuong|chương|chapter|"
+        r"phiên[\s_-]*ngoại|phien[\s_-]*ngoai|"
+        r"ngoại[\s_-]*truyện|ngoai[\s_-]*truyen|"
+        r"extra|fanwai)"
+        r"[\s_\-/]*(\d+)",
         text,
         re.IGNORECASE
     )
@@ -170,14 +206,19 @@ def extract_chapter_number(name, url=""):
         )
 
         if not match:
+            # Phiên ngoại không ghi số vẫn được giữ lại
+            if extra:
+                return 100000
+
             return 999999
 
         number = int(match.group(1))
 
-    if is_extra:
+    if extra:
         return 100000 + number
 
     return number
+
 
 # ============================================================
 # 5. LẤY DANH SÁCH CHƯƠNG
@@ -298,14 +339,22 @@ def get_chapters(url):
         if host != base_host:
             return
 
-        if (
-            "/chuong/" not in path.lower()
-            and not re.search(
+        # Cho phép cả chương chính và phiên ngoại
+        is_extra = is_extra_chapter(
+            chapter_name,
+            full_url
+        )
+
+        is_main_chapter = (
+            "/chuong/" in path.lower()
+            or re.search(
                 r"/chuong[-_/]\d+",
                 path,
                 re.IGNORECASE
             )
-        ):
+        )
+
+        if not is_main_chapter and not is_extra:
             return
 
         number = extract_chapter_number(
@@ -313,7 +362,7 @@ def get_chapters(url):
             full_url
         )
 
-        if number == 999999:
+        if number == 999999 or number == -1:
             return
 
         if not chapter_name:
@@ -368,7 +417,10 @@ def get_chapters(url):
 
     patterns = [
         r"""(?:https?://[^"'<>\\\s]+)?/chuong/[^"'<>\\\s]+""",
-        r"""(?:https?://[^"'<>\\\s]+)?/chuong-\d+[^"'<>\\\s]*"""
+        r"""(?:https?://[^"'<>\\\s]+)?/chuong-\d+[^"'<>\\\s]*""",
+        r"""(?:https?://[^"'<>\\\s]+)?/phien-ngoai(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
+        r"""(?:https?://[^"'<>\\\s]+)?/ngoai-truyen(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
+        r"""(?:https?://[^"'<>\\\s]+)?/extra(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?"""
     ]
 
     for pattern in patterns:
@@ -407,6 +459,11 @@ def get_chapters(url):
         )
     )
 
+    extra_count = sum(
+        1 for c in chapters
+        if c["number"] >= 100000
+    )
+
     if main_numbers:
 
         expected = set(
@@ -424,6 +481,7 @@ def get_chapters(url):
         print("TRUYỆN:", title)
         print("TỔNG LINK CHƯƠNG:", len(chapters))
         print("SỐ CHƯƠNG CHÍNH:", len(main_numbers))
+        print("SỐ PHIÊN NGOẠI:", extra_count)
         print("CHƯƠNG ĐẦU:", main_numbers[0])
         print("CHƯƠNG CUỐI:", main_numbers[-1])
         print("CHƯƠNG THIẾU:", missing)
@@ -438,6 +496,7 @@ def get_chapters(url):
         )
 
     return chapters, title, cover_url
+
 
 # ============================================================
 # 6. LẤY TÊN CHƯƠNG CÓ DẤU TỪ TRANG ĐỌC
@@ -513,6 +572,7 @@ def get_chapter_title(soup, fallback=""):
 
     return fallback or "Chương chưa rõ tên"
 
+
 # ============================================================
 # 7. TẢI NỘI DUNG TỪNG CHƯƠNG
 # ============================================================
@@ -560,7 +620,7 @@ def download_chap(url, fallback_name=""):
     if not container:
         container = soup
 
-    # Loại bỏ thành phần không cần thiết
+    # Loại bỏ thành phần giao diện không phải nội dung truyện
     for garbage in container.select(
         ".entry-header, "
         ".post-info, "
@@ -577,54 +637,33 @@ def download_chap(url, fallback_name=""):
 
         garbage.decompose()
 
-    paragraphs = container.find_all("p")
+    # QUAN TRỌNG:
+    # Không lọc từng đoạn p theo từ khóa nữa.
+    # Giữ toàn bộ HTML bên trong vùng nội dung.
+    # Cách này tránh làm mất đoạn có chữ "không"
+    # và giữ cả nội dung nằm trong div, br hoặc các thẻ khác.
 
-    valid_p = []
+    content = container.decode_contents().strip()
 
-    ignore_keywords = [
-        "bỏ qua nội dung",
-        "trang chủ",
-        "lượt xem:",
-        "cập nhật:",
-        "chia sẻ",
-        "thích",
-        "đang tải",
-        "có liên quan",
-        "báo lỗi",
-        "khám phá thêm",
-        "đăng nhập",
-        "bình luận",
-        "viết:",
-        "lúc",
-        "danh sách"
-    ]
-
-    for p in paragraphs:
-
-        text = p.get_text().strip()
-
-        if not text:
-            continue
-
-        lower_text = text.lower()
-
-        if (
-            any(
-                kw in lower_text
-                for kw in ignore_keywords
-            )
-            and len(text) < 80
-        ):
-            continue
-
-        valid_p.append(str(p))
-
-    if valid_p:
-        content = "".join(valid_p)
-    else:
+    if not content:
         content = str(container)
 
+    if not content or not content.strip():
+        print(
+            "[NỘI DUNG RỖNG]",
+            url
+        )
+        return None, chapter_title
+
+    print(
+        "[NỘI DUNG] Đã lấy",
+        len(content),
+        "ký tự:",
+        chapter_title
+    )
+
     return content, chapter_title
+
 
 # ============================================================
 # 8. TẢI VÀ TẠO FILE EPUB
@@ -733,6 +772,7 @@ def create_epub_file(
     )
 
     return file_out, len(chapters_list)
+
 
 # ============================================================
 # 9. XỬ LÝ TIN NHẮN TELEGRAM
@@ -891,6 +931,7 @@ async def handle_message(
 
     await status.delete()
 
+
 # ============================================================
 # 10. KHỞI ĐỘNG BOT
 # ============================================================
@@ -928,6 +969,7 @@ def main():
     app.run_polling(
         drop_pending_updates=True
     )
+
 
 if __name__ == "__main__":
     main()
