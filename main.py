@@ -571,7 +571,203 @@ def get_chapter_title(soup, fallback="", url=""):
             ))
         )
 
-    # Ưu tiên các thẻ tiêu đề riêng của chương
+    # --------------------------------------------------------
+    # RIÊNG METRUYENCHU.ORG
+    # --------------------------------------------------------
+
+    hostname = (
+        urlparse(url).hostname or ""
+    ).lower().removeprefix("www.")
+
+    if hostname == "metruyenchu.org":
+
+        # Lấy số chương từ URL để đối chiếu
+        slug = unquote(
+            urlparse(url).path.rstrip("/").split("/")[-1]
+        )
+
+        url_match = re.search(
+            r"chuong[-_ ]*(\d+)",
+            slug,
+            re.I
+        )
+
+        expected_number = (
+            int(url_match.group(1))
+            if url_match else None
+        )
+
+        def extract_metruyenchu_title(text):
+
+            text = html.unescape(
+                str(text or "")
+            )
+
+            text = re.sub(
+                r"\s+", " ", text
+            ).strip()
+
+            match = re.match(
+                r"^Chương\s*(\d+)\s*[:：.\-–—]\s*(.+?)\s*$",
+                text,
+                re.I
+            )
+
+            if not match:
+                return None
+
+            number = int(match.group(1))
+            title_text = match.group(2).strip()
+
+            if not title_text:
+                return None
+
+            if (
+                expected_number is not None
+                and number != expected_number
+            ):
+                return None
+
+            if len(title_text) > 180:
+                return None
+
+            return f"Chương {number}: {title_text}"
+
+        # 1. Tìm trong các thẻ tiêu đề riêng của chương
+        specific_selectors = [
+            "#chapter-title",
+            ".chapter-title",
+            ".title-chapter",
+            ".reading-title",
+            ".chapter-name",
+            ".chapter-heading",
+            ".entry-title",
+            ".post-title",
+            "article h1",
+            "article h2",
+            "h1",
+            "h2",
+            "h3"
+        ]
+
+        for selector in specific_selectors:
+
+            for element in soup.select(selector):
+
+                result = extract_metruyenchu_title(
+                    element.get_text(" ", strip=True)
+                )
+
+                if result:
+                    print(
+                        "[METRUYENCHU] Tên chương từ selector:",
+                        selector,
+                        result
+                    )
+                    return result
+
+        # 2. Tìm trong các vùng nội dung truyện
+        content_selectors = [
+            "#chapter-content",
+            "#chapter-c",
+            ".chapter-content",
+            ".reading-content",
+            ".entry-content",
+            ".text-left",
+            ".box-chap",
+            ".post-content",
+            ".post-body",
+            "article",
+            "main"
+        ]
+
+        for selector in content_selectors:
+
+            container = soup.select_one(selector)
+
+            if not container:
+                continue
+
+            # Tìm trong từng thẻ con, tránh lấy cả đoạn văn dài
+            for element in container.find_all(
+                ["h1", "h2", "h3", "h4", "p", "div"],
+                recursive=True
+            ):
+
+                text = element.get_text(
+                    " ",
+                    strip=True
+                )
+
+                result = extract_metruyenchu_title(text)
+
+                if result:
+                    print(
+                        "[METRUYENCHU] Tên chương từ nội dung:",
+                        result
+                    )
+                    return result
+
+            # Tìm trực tiếp trong các đoạn văn bản
+            for text_node in container.find_all(
+                string=True
+            ):
+
+                text = str(text_node).strip()
+
+                result = extract_metruyenchu_title(text)
+
+                if result:
+                    print(
+                        "[METRUYENCHU] Tên chương từ text:",
+                        result
+                    )
+                    return result
+
+        # 3. Nếu HTML không có tên chương, lấy từ URL
+        if url_match:
+
+            number = url_match.group(1)
+
+            chapter_name = re.sub(
+                r"^chuong[-_ ]*\d+[-_ ]*",
+                "",
+                slug,
+                flags=re.I
+            )
+
+            chapter_name = re.sub(
+                r"[-_]+",
+                " ",
+                chapter_name
+            ).strip()
+
+            if chapter_name:
+                result = (
+                    f"Chương {number}: "
+                    f"{chapter_name}"
+                )
+            else:
+                result = f"Chương {number}"
+
+            print(
+                "[METRUYENCHU] Dùng tên từ URL:",
+                result
+            )
+
+            return result
+
+        # 4. Dùng tên dự phòng
+        fallback_clean = clean_title(fallback)
+
+        if not is_invalid_title(fallback_clean):
+            return fallback_clean
+
+        return "Chương chưa rõ tên"
+
+    # --------------------------------------------------------
+    # CÁC WEBSITE KHÁC: GIỮ NGUYÊN LOGIC CŨ
+    # --------------------------------------------------------
 
     specific_selectors = [
         "#chapter-title",
@@ -595,8 +791,6 @@ def get_chapter_title(soup, fallback="", url=""):
             if not is_invalid_title(name):
                 return name
 
-    # Ưu tiên Open Graph
-
     og_title = soup.find(
         "meta",
         property="og:title"
@@ -611,8 +805,6 @@ def get_chapter_title(soup, fallback="", url=""):
         if not is_invalid_title(name):
             return name
 
-    # Tiêu đề trang
-
     if soup.title:
 
         name = clean_title(
@@ -621,8 +813,6 @@ def get_chapter_title(soup, fallback="", url=""):
 
         if not is_invalid_title(name):
             return name
-
-    # Kiểm tra h1, h2 nhưng loại bỏ tiêu đề chung
 
     for selector in [
         "article h1",
@@ -639,8 +829,6 @@ def get_chapter_title(soup, fallback="", url=""):
 
             if not is_invalid_title(name):
                 return name
-
-    # Lấy tên chương từ URL nếu HTML không có tên phù hợp
 
     if url:
 
@@ -672,8 +860,6 @@ def get_chapter_title(soup, fallback="", url=""):
                 )
 
             return f"Chương {number}"
-
-    # Tên dự phòng
 
     fallback = clean_title(fallback)
 
