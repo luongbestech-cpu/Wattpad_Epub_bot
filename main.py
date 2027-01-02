@@ -923,11 +923,6 @@ def download_chap(url, fallback_name=""):
 
     if current_host == "metruyenchu.org":
 
-        promo_phrases = [
-            "truyện được đăng tải duy nhất tại",
-            "bạn đang đọc truyện"
-        ]
-
         def normalize_promo_text(text):
 
             text = html.unescape(str(text or ""))
@@ -944,13 +939,26 @@ def download_chap(url, fallback_name=""):
 
             normalized = normalize_promo_text(text)
 
-            return any(
-                phrase in normalized
-                for phrase in promo_phrases
-            )
+            # Dạng: Bạn đang đọc truyện...
+            if "bạn đang đọc truyện" in normalized:
+                return True
+
+            # Dạng: Truyện được đăng tải duy nhất tại...
+            if "truyện được đăng tải duy nhất tại" in normalized:
+                return True
+
+            # Dạng: Tên truyện bản Full tại trang metruyenchu.org.
+            if (
+                "bản full tại trang" in normalized
+                and "metruyenchu.org" in normalized
+            ):
+                return True
+
+            return False
+
+        removed_count = 0
 
         # Xóa các đoạn quảng cáo nằm trong p, li, blockquote.
-        # Không yêu cầu tên miền phải nằm cùng đoạn văn.
 
         for element in list(
             container.find_all(
@@ -969,25 +977,48 @@ def download_chap(url, fallback_name=""):
             if is_promo_text(text):
 
                 print(
-                    "[XÓA QUẢNG BÁ - BLOCK]",
-                    text[:200]
+                    "[XÓA QUẢNG CÁO - BLOCK]",
+                    text[:250]
                 )
 
                 element.decompose()
+                removed_count += 1
 
-        # Xóa quảng cáo nằm trong div riêng,
-        # không xóa div đang chứa các đoạn truyện con.
+        # Xóa quảng cáo nằm trong div riêng.
 
         for element in list(container.find_all("div")):
 
             if element.parent is None:
                 continue
 
-            has_child_block = element.find(
-                ["p", "li", "blockquote", "div"]
+            text = element.get_text(
+                " ",
+                strip=True
             )
 
-            if has_child_block:
+            if not is_promo_text(text):
+                continue
+
+            if element.find(
+                ["p", "li", "blockquote", "div"]
+            ):
+                continue
+
+            print(
+                "[XÓA QUẢNG CÁO - DIV]",
+                text[:250]
+            )
+
+            element.decompose()
+            removed_count += 1
+
+        # Xử lý quảng cáo nằm trong thẻ span hoặc a.
+
+        for element in list(
+            container.find_all(["span", "a"])
+        ):
+
+            if element.parent is None:
                 continue
 
             text = element.get_text(
@@ -998,14 +1029,14 @@ def download_chap(url, fallback_name=""):
             if is_promo_text(text):
 
                 print(
-                    "[XÓA QUẢNG BÁ - DIV]",
-                    text[:200]
+                    "[XÓA QUẢNG CÁO - INLINE]",
+                    text[:250]
                 )
 
                 element.decompose()
+                removed_count += 1
 
-        # Xóa trường hợp quảng cáo chỉ nằm trong một text node
-        # hoặc nằm trong một thẻ a riêng.
+        # Xử lý text node quảng cáo còn sót.
 
         for text_node in list(
             container.find_all(string=True)
@@ -1016,31 +1047,16 @@ def download_chap(url, fallback_name=""):
 
             if is_promo_text(str(text_node)):
 
-                parent = text_node.parent
+                print(
+                    "[XÓA QUẢNG CÁO - TEXT]",
+                    str(text_node)[:250]
+                )
 
-                if parent.name == "a":
+                text_node.extract()
+                removed_count += 1
 
-                    print(
-                        "[XÓA QUẢNG BÁ - LINK]",
-                        parent.get_text(" ", strip=True)
-                    )
-
-                    parent.decompose()
-
-                else:
-
-                    print(
-                        "[XÓA QUẢNG BÁ - TEXT]",
-                        str(text_node)[:150]
-                    )
-
-                    text_node.extract()
-
-        # Xử lý thêm trường hợp câu quảng cáo bị chia
-        # thành nhiều thẻ HTML nhỏ bên trong cùng một đoạn.
-        #
-        # Tìm phần tử nhỏ nhất có chứa cụm quảng cáo.
-        # Nếu đó là đoạn văn riêng thì xóa đoạn văn đó.
+        # Kiểm tra lại các phần tử nhỏ sau khi đã xóa.
+        # Trường hợp câu quảng cáo được chia thành nhiều thẻ.
 
         for element in list(
             container.find_all(
@@ -1059,7 +1075,6 @@ def download_chap(url, fallback_name=""):
             if not is_promo_text(text):
                 continue
 
-            # Không xóa cả vùng nội dung truyện lớn.
             if element.name == "div":
 
                 child_blocks = element.find_all(
@@ -1074,11 +1089,17 @@ def download_chap(url, fallback_name=""):
                     continue
 
             print(
-                "[XÓA QUẢNG BÁ - HTML]",
-                text[:200]
+                "[XÓA QUẢNG CÁO - HTML]",
+                text[:250]
             )
 
             element.decompose()
+            removed_count += 1
+
+        print(
+            "[METRUYENCHU] Số phần tử quảng cáo đã xóa:",
+            removed_count
+        )
 
     # ========================================================
     # XÓA LINK DẪN ĐẾN CÁC CHƯƠNG CỦA TRUYỆN
@@ -1133,8 +1154,8 @@ def download_chap(url, fallback_name=""):
 
     if current_host == "metruyenchu.org":
 
-        # Xóa câu quảng cáo nếu phần chữ và URL
-        # nằm ở các vị trí khác nhau trong HTML.
+        # Xóa quảng cáo dạng:
+        # Tên truyện bản Full tại trang metruyenchu.org.
 
         promo_patterns = [
 
@@ -1148,7 +1169,13 @@ def download_chap(url, fallback_name=""):
             r"bản\s+Full\s+tại\s+trang"
             r".{0,200}?"
             r"(?:https?://)?(?:www\.)?metruyenchu\.org"
-            r"[^\s<>\"']*"
+            r"[^\s<>\"']*",
+
+            r"[^<>]{0,250}?"
+            r"bản\s+Full\s+tại\s+trang"
+            r"[^<>]{0,100}?"
+            r"metruyenchu\.org"
+            r"[^<>]{0,50}"
         ]
 
         for pattern in promo_patterns:
@@ -1160,8 +1187,7 @@ def download_chap(url, fallback_name=""):
                 flags=re.IGNORECASE | re.DOTALL
             )
 
-        # Trường hợp cụm quảng cáo còn lại nhưng URL
-        # đã bị tách hoặc không còn trong HTML.
+        # Xóa cụm quảng cáo còn sót nếu URL bị tách.
 
         content = re.sub(
             r"Truyện\s+được\s+đăng\s+tải\s+duy\s+nhất\s+tại"
