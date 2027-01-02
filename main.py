@@ -571,9 +571,7 @@ def get_chapter_title(soup, fallback="", url=""):
             ))
         )
 
-    # --------------------------------------------------------
     # RIÊNG METRUYENCHU.ORG
-    # --------------------------------------------------------
 
     hostname = (
         urlparse(url).hostname or ""
@@ -581,7 +579,6 @@ def get_chapter_title(soup, fallback="", url=""):
 
     if hostname == "metruyenchu.org":
 
-        # Lấy số chương từ URL để đối chiếu
         slug = unquote(
             urlparse(url).path.rstrip("/").split("/")[-1]
         )
@@ -633,7 +630,6 @@ def get_chapter_title(soup, fallback="", url=""):
 
             return f"Chương {number}: {title_text}"
 
-        # 1. Tìm trong các thẻ tiêu đề riêng của chương
         specific_selectors = [
             "#chapter-title",
             ".chapter-title",
@@ -666,7 +662,6 @@ def get_chapter_title(soup, fallback="", url=""):
                     )
                     return result
 
-        # 2. Tìm trong các vùng nội dung truyện
         content_selectors = [
             "#chapter-content",
             "#chapter-c",
@@ -688,7 +683,6 @@ def get_chapter_title(soup, fallback="", url=""):
             if not container:
                 continue
 
-            # Tìm trong từng thẻ con, tránh lấy cả đoạn văn dài
             for element in container.find_all(
                 ["h1", "h2", "h3", "h4", "p", "div"],
                 recursive=True
@@ -708,7 +702,6 @@ def get_chapter_title(soup, fallback="", url=""):
                     )
                     return result
 
-            # Tìm trực tiếp trong các đoạn văn bản
             for text_node in container.find_all(
                 string=True
             ):
@@ -724,7 +717,6 @@ def get_chapter_title(soup, fallback="", url=""):
                     )
                     return result
 
-        # 3. Nếu HTML không có tên chương, lấy từ URL
         if url_match:
 
             number = url_match.group(1)
@@ -757,7 +749,6 @@ def get_chapter_title(soup, fallback="", url=""):
 
             return result
 
-        # 4. Dùng tên dự phòng
         fallback_clean = clean_title(fallback)
 
         if not is_invalid_title(fallback_clean):
@@ -765,9 +756,7 @@ def get_chapter_title(soup, fallback="", url=""):
 
         return "Chương chưa rõ tên"
 
-    # --------------------------------------------------------
     # CÁC WEBSITE KHÁC: GIỮ NGUYÊN LOGIC CŨ
-    # --------------------------------------------------------
 
     specific_selectors = [
         "#chapter-title",
@@ -928,6 +917,70 @@ def download_chap(url, fallback_name=""):
         urlparse(url).hostname or ""
     ).lower().removeprefix("www.")
 
+    # XÓA CÁC ĐOẠN QUẢNG BÁ CỦA METRUYENCHU
+
+    if current_host == "metruyenchu.org":
+
+        # Xóa đoạn quảng bá dù câu bị chia bởi các thẻ HTML.
+        for element in list(
+            container.find_all(
+                ["p", "li", "blockquote", "div"]
+            )
+        ):
+
+            text = element.get_text(
+                " ",
+                strip=True
+            )
+
+            normalized = re.sub(
+                r"\s+",
+                " ",
+                html.unescape(text)
+            ).lower()
+
+            is_full_promo = (
+                "bạn đang đọc truyện" in normalized
+                and "bản full tại trang" in normalized
+                and "metruyenchu.org" in normalized
+            )
+
+            is_original_promo = (
+                "truyện được đăng tải duy nhất tại" in normalized
+                and "metruyenchu.org" in normalized
+            )
+
+            if is_full_promo or is_original_promo:
+                if element != container:
+                    element.decompose()
+                    print(
+                        "[XÓA QUẢNG BÁ METRUYENCHU]",
+                        text[:150]
+                    )
+
+        # Xử lý trường hợp câu quảng bá nằm trực tiếp trong text node.
+        for text_node in list(
+            container.find_all(string=True)
+        ):
+
+            normalized = re.sub(
+                r"\s+",
+                " ",
+                html.unescape(str(text_node))
+            ).lower()
+
+            if (
+                "bạn đang đọc truyện" in normalized
+                and "bản full tại trang" in normalized
+                and "metruyenchu.org" in normalized
+            ) or (
+                "truyện được đăng tải duy nhất tại" in normalized
+                and "metruyenchu.org" in normalized
+            ):
+
+                text_node.extract()
+                print("[XÓA QUẢNG BÁ] Đã xóa text quảng bá.")
+
     # XÓA LINK DẪN ĐẾN CÁC CHƯƠNG CỦA TRUYỆN
 
     for a in list(container.find_all("a")):
@@ -973,16 +1026,30 @@ def download_chap(url, fallback_name=""):
 
     content = container.decode_contents().strip()
 
-    # XÓA CÂU QUẢNG BÁ NGUỒN ĐĂNG TRUYỆN
+    # XÓA CÁC CÂU QUẢNG BÁ CÒN SÓT LẠI TRONG HTML
 
-    content = re.sub(
-        r"Truyện\s+được\s+đăng\s+tải\s+duy\s+nhất\s+tại\s*"
-        r"(?:https?://)?(?:www\.)?metruyenchu\.org"
-        r"/[^\s<>\"']*",
-        "",
-        content,
-        flags=re.IGNORECASE
-    )
+    if current_host == "metruyenchu.org":
+
+        # Xóa câu: Bạn đang đọc truyện ... bản Full tại trang metruyenchu.org
+        content = re.sub(
+            r"Bạn\s+đang\s+đọc\s+truyện\s+.*?"
+            r"\s+bản\s+Full\s+tại\s+trang\s+"
+            r"(?:https?://)?(?:www\.)?metruyenchu\.org"
+            r"[^\s<>\"']*",
+            "",
+            content,
+            flags=re.IGNORECASE | re.DOTALL
+        )
+
+        # Xóa câu: Truyện được đăng tải duy nhất tại metruyenchu.org/...
+        content = re.sub(
+            r"Truyện\s+được\s+đăng\s+tải\s+duy\s+nhất\s+tại\s*"
+            r"(?:https?://)?(?:www\.)?metruyenchu\.org"
+            r"[^\s<>\"']*",
+            "",
+            content,
+            flags=re.IGNORECASE | re.DOTALL
+        )
 
     # XÓA URL CHƯƠNG NẾU URL XUẤT HIỆN DƯỚI DẠNG VĂN BẢN THUẦN
 
