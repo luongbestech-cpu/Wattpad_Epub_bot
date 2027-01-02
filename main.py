@@ -1,4 +1,3 @@
-
 import asyncio
 import os
 import re
@@ -8,12 +7,7 @@ import time
 import zipfile
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import (
-    urldefrag,
-    urljoin,
-    urlparse,
-    unquote
-)
+from urllib.parse import urldefrag, urljoin, urlparse, unquote
 
 import cloudscraper
 from bs4 import BeautifulSoup
@@ -36,21 +30,13 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.send_response(200)
-        self.send_header(
-            "Content-type",
-            "text/html; charset=utf-8"
-        )
+        self.send_header("Content-type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(
-            "Bot Truyen đang hoạt động!".encode("utf-8")
-        )
+        self.wfile.write("Bot Truyen đang hoạt động!".encode("utf-8"))
 
     def do_HEAD(self):
         self.send_response(200)
-        self.send_header(
-            "Content-type",
-            "text/html; charset=utf-8"
-        )
+        self.send_header("Content-type", "text/html; charset=utf-8")
         self.end_headers()
 
     def log_message(self, format, *args):
@@ -58,14 +44,8 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
 
 
 def run_web_server():
-
     port = int(os.environ.get("PORT", 10000))
-
-    server = HTTPServer(
-        ("0.0.0.0", port),
-        SimpleHTTPRequestHandler
-    )
-
+    server = HTTPServer(("0.0.0.0", port), SimpleHTTPRequestHandler)
     server.serve_forever()
 
 
@@ -94,37 +74,19 @@ scraper = cloudscraper.create_scraper(
 def get_content(url, retries=3, delay=2):
 
     for attempt in range(retries):
-
         try:
-
-            res = scraper.get(
-                url,
-                timeout=30
-            )
+            res = scraper.get(url, timeout=30)
 
             if res.status_code == 200:
+                return BeautifulSoup(res.text, "lxml")
 
-                return BeautifulSoup(
-                    res.text,
-                    "lxml"
-                )
-
-            print(
-                f"[HTTP] {res.status_code}: {url}"
-            )
+            print(f"[HTTP] {res.status_code}: {url}")
 
             if res.status_code in [403, 429, 503]:
-
-                time.sleep(
-                    delay * (attempt + 1)
-                )
+                time.sleep(delay * (attempt + 1))
 
         except Exception as e:
-
-            print(
-                f"Lỗi kết nối lần {attempt + 1}: {e}"
-            )
-
+            print(f"Lỗi kết nối lần {attempt + 1}: {e}")
             time.sleep(delay)
 
     return None
@@ -157,21 +119,13 @@ def is_extra_chapter(name="", url=""):
         "番外"
     ]
 
-    return any(
-        marker in text
-        for marker in markers
-    )
+    return any(marker in text for marker in markers)
 
 
 def extract_chapter_number(name, url=""):
 
-    name = html.unescape(
-        str(name or "")
-    ).strip()
-
-    path = unquote(
-        urlparse(url).path
-    )
+    name = html.unescape(str(name or "")).strip()
+    path = unquote(urlparse(url).path)
 
     text = path + " " + name
     lower = text.lower()
@@ -185,10 +139,7 @@ def extract_chapter_number(name, url=""):
     ]):
         return -1
 
-    extra = is_extra_chapter(
-        name,
-        url
-    )
+    extra = is_extra_chapter(name, url)
 
     match = re.search(
         r"(?:chuong|chương|chapter|"
@@ -201,21 +152,13 @@ def extract_chapter_number(name, url=""):
     )
 
     if match:
-
         number = int(match.group(1))
-
     else:
-
-        match = re.search(
-            r"\b(\d+)\b",
-            name
-        )
+        match = re.search(r"\b(\d+)\b", name)
 
         if not match:
-
             if extra:
                 return 100000
-
             return 999999
 
         number = int(match.group(1))
@@ -235,32 +178,18 @@ def get_chapters(url):
     soup = get_content(url)
 
     if not soup:
-
         print("KHÔNG LẤY ĐƯỢC HTML TRANG TRUYỆN")
-
         return [], "Truyện", None
 
-    # Tên truyện
-    og_title = soup.find(
-        "meta",
-        property="og:title"
-    )
+    og_title = soup.find("meta", property="og:title")
 
     if og_title and og_title.get("content"):
-
         title = og_title["content"].strip()
-
     else:
-
-        title_el = (
-            soup.select_one("h1")
-            or soup.title
-        )
-
+        title_el = soup.select_one("h1") or soup.title
         title = (
             title_el.get_text(" ", strip=True)
-            if title_el
-            else "Truyện"
+            if title_el else "Truyện"
         )
 
     if "|" in title:
@@ -272,22 +201,14 @@ def get_chapters(url):
     og_img = (
         soup.find("meta", property="og:image")
         or soup.find("meta", property="twitter:image")
-        or soup.find(
-            "meta",
-            attrs={"name": "twitter:image:src"}
-        )
-        or soup.find(
-            "meta",
-            attrs={"itemprop": "image"}
-        )
+        or soup.find("meta", attrs={"name": "twitter:image:src"})
+        or soup.find("meta", attrs={"itemprop": "image"})
     )
 
     if og_img and og_img.get("content"):
-
         cover_url = og_img["content"]
 
     if not cover_url:
-
         img_el = soup.select_one(
             ".entry-content img, "
             ".post-content img, "
@@ -302,7 +223,6 @@ def get_chapters(url):
         )
 
         if img_el:
-
             cover_url = (
                 img_el.get("data-src")
                 or img_el.get("data-original")
@@ -310,15 +230,7 @@ def get_chapters(url):
             )
 
     if cover_url:
-
-        cover_url = urljoin(
-            url,
-            cover_url
-        )
-
-    # --------------------------------------------------------
-    # XÁC ĐỊNH WEBSITE VÀ SLUG TRUYỆN
-    # --------------------------------------------------------
+        cover_url = urljoin(url, cover_url)
 
     found = {}
 
@@ -327,18 +239,14 @@ def get_chapters(url):
     ).lower().removeprefix("www.")
 
     story_slug = (
-        unquote(
-            urlparse(url).path
-        )
+        unquote(urlparse(url).path)
         .strip("/")
         .split("/")[-1]
         .lower()
     )
 
     story_slug = re.sub(
-        r"[^a-z0-9-]+",
-        "-",
-        story_slug
+        r"[^a-z0-9-]+", "-", story_slug
     ).strip("-")
 
     story_tokens = set(
@@ -351,20 +259,13 @@ def get_chapters(url):
     print("[STORY] Website:", base_host)
     print("[STORY] Slug truyện:", story_slug)
 
-    # --------------------------------------------------------
-    # KIỂM TRA SLUG TRUYỆN
-    # --------------------------------------------------------
-
     def matches_story_slug(path):
 
         if not story_tokens:
             return False
 
         path_tokens = set(
-            x for x in re.split(
-                r"[-_/]",
-                path.lower()
-            )
+            x for x in re.split(r"[-_/]", path.lower())
             if x
         )
 
@@ -388,26 +289,19 @@ def get_chapters(url):
         if not raw_url:
             return
 
-        full_url = urldefrag(
-            urljoin(url, raw_url)
-        )[0]
-
+        full_url = urldefrag(urljoin(url, raw_url))[0]
         parsed = urlparse(full_url)
 
         host = (
             parsed.hostname or ""
         ).lower().removeprefix("www.")
 
-        path = unquote(
-            parsed.path
-        )
-
+        path = unquote(parsed.path)
         path_lower = path.lower()
 
         if host != base_host:
             return
 
-        # Nhận diện chương chính
         is_main_chapter = bool(
             "/chuong/" in path_lower
             or re.search(
@@ -418,76 +312,43 @@ def get_chapters(url):
         )
 
         is_extra = is_extra_chapter(
-            chapter_name,
-            full_url
+            chapter_name, full_url
         )
-
-        # ----------------------------------------------------
-        # RIÊNG THAIGO666
-        # ----------------------------------------------------
 
         if is_thaigo:
 
-            # Chương chính: slug có thể đảo thứ tự từ.
-            # Ví dụ:
-            # Trang truyện: thai-hanh-dao
-            # Chương: thai-dao-hanh-chuong-16
-
             if is_main_chapter:
-
                 if not matches_story_slug(path_lower):
                     return
 
-            # Phiên ngoại vẫn phải thuộc đúng truyện.
             elif is_extra:
-
                 if not matches_story_slug(path_lower):
                     return
 
             else:
                 return
 
-            # Chỉ nhận diện phiên ngoại từ URL.
-            is_extra = is_extra_chapter(
-                "",
-                full_url
-            )
+            is_extra = is_extra_chapter("", full_url)
 
             if not is_main_chapter and not is_extra:
                 return
 
         else:
-
-            # Website khác giữ cách nhận diện cũ.
             if not is_main_chapter and not is_extra:
                 return
 
-        # ----------------------------------------------------
-        # LẤY SỐ CHƯƠNG
-        # ----------------------------------------------------
-
         number = extract_chapter_number(
-            chapter_name,
-            full_url
+            chapter_name, full_url
         )
 
         if number == 999999 or number == -1:
             return
 
         if not chapter_name:
-
-            chapter_name = (
-                path.rstrip("/").split("/")[-1]
-            )
-
-            chapter_name = unquote(
-                chapter_name
-            )
-
+            chapter_name = path.rstrip("/").split("/")[-1]
+            chapter_name = unquote(chapter_name)
             chapter_name = re.sub(
-                r"[-_]+",
-                " ",
-                chapter_name
+                r"[-_]+", " ", chapter_name
             )
 
         found[full_url] = {
@@ -498,16 +359,12 @@ def get_chapters(url):
 
     # --------------------------------------------------------
     # RIÊNG MUAHECOVE
-    # CHỈ QUÉT VÙNG NỘI DUNG/DANH SÁCH CHƯƠNG
     # --------------------------------------------------------
 
     if is_muahecove:
 
-        print(
-            "[MUAHECOVE] Đang tìm vùng danh sách chương..."
-        )
+        print("[MUAHECOVE] Đang tìm vùng danh sách chương...")
 
-        # Các vùng thường chứa danh sách chương
         selectors = [
             ".entry-content",
             ".post-content",
@@ -525,7 +382,6 @@ def get_chapters(url):
         containers = []
 
         for selector in selectors:
-
             for element in soup.select(selector):
 
                 link_count = len(
@@ -533,15 +389,11 @@ def get_chapters(url):
                 )
 
                 if link_count:
-                    containers.append(
-                        (link_count, element)
-                    )
+                    containers.append((link_count, element))
 
-        # Ưu tiên vùng có nhiều liên kết nhất
         selected_container = None
 
         if containers:
-
             containers.sort(
                 key=lambda x: x[0],
                 reverse=True
@@ -557,25 +409,17 @@ def get_chapters(url):
             )
 
         if selected_container:
-
             for a in selected_container.find_all(
-                "a",
-                href=True
+                "a", href=True
             ):
-
                 add_chapter(
                     a.get("href"),
                     a.get_text(" ", strip=True)
                 )
-
         else:
-
             print(
                 "[MUAHECOVE] Không tìm thấy vùng danh sách chương."
             )
-
-        # Không quét raw_html toàn trang tại Muahecove.
-        # Tránh lấy chương mới cập nhật của truyện khác.
 
     # --------------------------------------------------------
     # CÁC WEBSITE KHÁC
@@ -583,13 +427,13 @@ def get_chapters(url):
 
     else:
 
-        # Quét thẻ HTML
         for tag in soup.find_all(True):
 
-            name = tag.get_text(
-                " ",
-                strip=True
-            )
+            # Bỏ qua thẻ đã bị giải phóng thuộc tính
+            if tag.attrs is None:
+                continue
+
+            name = tag.get_text(" ", strip=True)
 
             for attr in [
                 "href",
@@ -601,63 +445,40 @@ def get_chapters(url):
                 value = tag.get(attr)
 
                 if value:
+                    add_chapter(value, name)
 
-                    add_chapter(
-                        value,
-                        name
-                    )
-
-        # Quét HTML thô
         raw_html = html.unescape(
             str(soup)
         ).replace("\\/", "/")
 
         patterns = [
-
             r"""(?:https?://[^"'<>\\\s]+)?/chuong/[^"'<>\\\s]+""",
-
             r"""(?:https?://[^"'<>\\\s]+)?/chuong-\d+[^"'<>\\\s]*""",
-
             r"""(?:https?://[^"'<>\\\s]+)?/phien-ngoai(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
-
             r"""(?:https?://[^"'<>\\\s]+)?/ngoai-truyen(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
-
             r"""(?:https?://[^"'<>\\\s]+)?/extra(?:/[^"'<>\\\s]+|[-_/][^"'<>\\\s]*)?""",
-
             r"""(?:https?://[^"'<>\\\s]+)?/[^"'<>\\\s]*phien-ngoai[-_/][^"'<>\\\s]*""",
-
             r"""(?:https?://[^"'<>\\\s]+)?/[^"'<>\\\s]*ngoai-truyen[-_/][^"'<>\\\s]*"""
         ]
 
         for pattern in patterns:
 
             links = re.findall(
-                pattern,
-                raw_html,
-                re.IGNORECASE
+                pattern, raw_html, re.IGNORECASE
             )
 
             for link in links:
-
-                link = link.rstrip(
-                    "),.;]}"
-                )
-
+                link = link.rstrip("),.;]}")
                 add_chapter(link)
 
     # --------------------------------------------------------
     # SẮP XẾP CHƯƠNG
     # --------------------------------------------------------
 
-    chapters = list(
-        found.values()
-    )
+    chapters = list(found.values())
 
     chapters.sort(
-        key=lambda x: (
-            x["number"],
-            x["url"]
-        )
+        key=lambda x: (x["number"], x["url"])
     )
 
     main_numbers = sorted(
@@ -678,10 +499,7 @@ def get_chapters(url):
     if main_numbers:
 
         expected = set(
-            range(
-                1,
-                max(main_numbers) + 1
-            )
+            range(1, max(main_numbers) + 1)
         )
 
         missing = sorted(
@@ -707,18 +525,13 @@ def get_chapters(url):
         print("================================")
 
     for c in chapters:
-
-        print(
-            c["number"],
-            c["name"],
-            c["url"]
-        )
+        print(c["number"], c["name"], c["url"])
 
     return chapters, title, cover_url
 
 
 # ============================================================
-# 6. LẤY TÊN CHƯƠNG CÓ DẤU TỪ TRANG ĐỌC
+# 6. LẤY TÊN CHƯƠNG
 # ============================================================
 
 def get_chapter_title(soup, fallback=""):
@@ -742,10 +555,7 @@ def get_chapter_title(soup, fallback=""):
         if not element:
             continue
 
-        name = element.get_text(
-            " ",
-            strip=True
-        )
+        name = element.get_text(" ", strip=True)
 
         if (
             name
@@ -756,14 +566,10 @@ def get_chapter_title(soup, fallback=""):
                 re.I
             )
         ):
-
-            return html.unescape(
-                name
-            ).strip()
+            return html.unescape(name).strip()
 
     og_title = soup.find(
-        "meta",
-        property="og:title"
+        "meta", property="og:title"
     )
 
     if og_title and og_title.get("content"):
@@ -777,15 +583,10 @@ def get_chapter_title(soup, fallback=""):
 
     if soup.title:
 
-        name = soup.title.get_text(
-            " ",
-            strip=True
-        )
+        name = soup.title.get_text(" ", strip=True)
 
         if name:
-            return html.unescape(
-                name
-            ).strip()
+            return html.unescape(name).strip()
 
     return fallback or "Chương chưa rõ tên"
 
@@ -799,23 +600,14 @@ def download_chap(url, fallback_name=""):
     soup = get_content(url)
 
     if not soup:
-
-        print(
-            "Không tải được chương:",
-            url
-        )
-
+        print("Không tải được chương:", url)
         return None, fallback_name
 
     chapter_title = get_chapter_title(
-        soup,
-        fallback_name
+        soup, fallback_name
     )
 
-    print(
-        "[TÊN CHƯƠNG]",
-        chapter_title
-    )
+    print("[TÊN CHƯƠNG]", chapter_title)
 
     container = (
         soup.select_one(".entry-content")
@@ -849,7 +641,6 @@ def download_chap(url, fallback_name=""):
         "form, "
         "aside"
     ):
-
         garbage.decompose()
 
     content = container.decode_contents().strip()
@@ -858,12 +649,7 @@ def download_chap(url, fallback_name=""):
         content = str(container)
 
     if not content or not content.strip():
-
-        print(
-            "[NỘI DUNG RỖNG]",
-            url
-        )
-
+        print("[NỘI DUNG RỖNG]", url)
         return None, chapter_title
 
     print(
@@ -877,7 +663,7 @@ def download_chap(url, fallback_name=""):
 
 
 # ============================================================
-# 8. TẢI VÀ TẠO FILE EPUB
+# 8. TẠO EPUB
 # ============================================================
 
 def create_epub_file(
@@ -890,24 +676,18 @@ def create_epub_file(
     book = epub.EpubBook()
 
     book.set_identifier(
-        "truyen_" + re.sub(
-            r"\W+",
-            "",
-            title
-        )
+        "truyen_" + re.sub(r"\W+", "", title)
     )
 
     book.set_title(title)
     book.set_language("vi")
 
-    # Tải ảnh bìa
     if cover_url:
 
         try:
 
             img_res = scraper.get(
-                cover_url,
-                timeout=15
+                cover_url, timeout=15
             )
 
             if img_res.status_code == 200:
@@ -922,11 +702,7 @@ def create_epub_file(
                 )
 
         except Exception as e:
-
-            print(
-                "Lỗi tải ảnh bìa:",
-                e
-            )
+            print("Lỗi tải ảnh bìa:", e)
 
     chapters_list = []
 
@@ -949,25 +725,16 @@ def create_epub_file(
         )
 
         book.add_item(chap)
-
         chapters_list.append(chap)
 
     if not chapters_list:
         return None, 0
 
     book.toc = tuple(chapters_list)
+    book.spine = ["nav"] + chapters_list
 
-    book.spine = (
-        ["nav"] + chapters_list
-    )
-
-    book.add_item(
-        epub.EpubNcx()
-    )
-
-    book.add_item(
-        epub.EpubNav()
-    )
+    book.add_item(epub.EpubNcx())
+    book.add_item(epub.EpubNav())
 
     safe_title = re.sub(
         r'[\\/*?:"<>|]',
@@ -977,10 +744,7 @@ def create_epub_file(
 
     file_out = safe_title + ".epub"
 
-    epub.write_epub(
-        file_out,
-        book
-    )
+    epub.write_epub(file_out, book)
 
     return file_out, len(chapters_list)
 
@@ -1011,13 +775,10 @@ async def handle_message(
         "⏳ Đang kết nối và quét danh sách chương..."
     )
 
-    story_url = url_match[0].rstrip(
-        ".,)"
-    )
+    story_url = url_match[0].rstrip(".,)")
 
     chapters, title, cover_url = await asyncio.to_thread(
-        get_chapters,
-        story_url
+        get_chapters, story_url
     )
 
     if not chapters:
@@ -1050,27 +811,20 @@ async def handle_message(
         if actual_name:
             c["name"] = actual_name
 
-        print(
-            f"[CHƯƠNG {i + 1}] {c['name']}"
-        )
+        print(f"[CHƯƠNG {i + 1}] {c['name']}")
 
-        if (
-            i % 5 == 0
-            or i == len(chapters) - 1
-        ):
+        if i % 5 == 0 or i == len(chapters) - 1:
 
             pct = int(
                 ((i + 1) / len(chapters)) * 100
             )
 
             try:
-
                 await status.edit_text(
                     f"📚 {title}\n"
                     f"⏳ Đang tải: {pct}%\n"
                     f"({i + 1}/{len(chapters)})"
                 )
-
             except Exception:
                 pass
 
@@ -1096,7 +850,6 @@ async def handle_message(
 
         return
 
-    # Tạo EPUB
     file_out, total = await asyncio.to_thread(
         create_epub_file,
         chapters,
@@ -1128,16 +881,12 @@ async def handle_message(
         )
 
         if not os.path.isfile(file_out):
-
             raise FileNotFoundError(
                 f"Không tìm thấy file EPUB: {file_out}"
             )
 
         file_size = os.path.getsize(file_out)
-
-        file_size_mb = (
-            file_size / (1024 * 1024)
-        )
+        file_size_mb = file_size / (1024 * 1024)
 
         print(
             f"[UPLOAD] Dung lượng: "
@@ -1146,31 +895,21 @@ async def handle_message(
         )
 
         if file_size <= 0:
-
             raise ValueError(
                 "File EPUB có dung lượng 0 byte."
             )
 
-        print(
-            "[UPLOAD] Đang kiểm tra cấu trúc EPUB..."
-        )
+        print("[UPLOAD] Đang kiểm tra cấu trúc EPUB...")
 
-        with zipfile.ZipFile(
-            file_out,
-            "r"
-        ) as epub_zip:
-
+        with zipfile.ZipFile(file_out, "r") as epub_zip:
             bad_member = epub_zip.testzip()
 
         if bad_member:
-
             raise ValueError(
                 f"EPUB lỗi tại thành phần: {bad_member}"
             )
 
-        print(
-            "[UPLOAD] Kiểm tra EPUB OK."
-        )
+        print("[UPLOAD] Kiểm tra EPUB OK.")
 
         await status.edit_text(
             f"⬆️ Đang gửi file EPUB...\n"
@@ -1178,9 +917,7 @@ async def handle_message(
             f"⏳ Vui lòng chờ..."
         )
 
-        print(
-            "[UPLOAD] Bắt đầu truyền file lên Telegram."
-        )
+        print("[UPLOAD] Bắt đầu truyền file lên Telegram.")
 
         upload_start = time.monotonic()
 
@@ -1196,44 +933,30 @@ async def handle_message(
                         f"{len(chapters)} chương.\n"
                         f"📚 Chương đã được sắp xếp tăng dần."
                     ),
-                    read_timeout=180,
-                    write_timeout=180,
+                    read_timeout=300,
+                    write_timeout=300,
                     connect_timeout=60,
                     pool_timeout=60
                 ),
-                timeout=240
+                timeout=600
             )
 
-        elapsed = (
-            time.monotonic() - upload_start
-        )
+        elapsed = time.monotonic() - upload_start
 
         print(
-            f"[UPLOAD] Gửi thành công sau "
-            f"{elapsed:.1f} giây."
+            f"[UPLOAD] Gửi thành công sau {elapsed:.1f} giây."
         )
 
         await status.delete()
 
     except asyncio.TimeoutError:
 
-        elapsed = (
-            time.monotonic() - upload_start
-        )
+        elapsed = time.monotonic() - upload_start
 
         print("================================")
-        print(
-            "[UPLOAD TIMEOUT] Quá 240 giây."
-        )
-        print(
-            "[UPLOAD TIMEOUT] Dung lượng:",
-            file_size_mb,
-            "MB"
-        )
-        print(
-            "[UPLOAD TIMEOUT] Thời gian:",
-            f"{elapsed:.1f} giây"
-        )
+        print("[UPLOAD TIMEOUT] Quá 600 giây.")
+        print("[UPLOAD TIMEOUT] Dung lượng:", file_size_mb, "MB")
+        print("[UPLOAD TIMEOUT] Thời gian:", f"{elapsed:.1f} giây")
         print("================================")
 
         try:
@@ -1251,36 +974,17 @@ async def handle_message(
             )
 
         except Exception as status_error:
-
-            print(
-                "[STATUS ERROR]",
-                status_error
-            )
+            print("[STATUS ERROR]", status_error)
 
     except Exception as e:
 
-        elapsed = (
-            time.monotonic() - upload_start
-        )
+        elapsed = time.monotonic() - upload_start
 
         print("================================")
-        print(
-            "[UPLOAD ERROR]",
-            type(e).__name__
-        )
-        print(
-            "[UPLOAD ERROR MESSAGE]",
-            str(e)
-        )
-        print(
-            "[UPLOAD ERROR] Dung lượng:",
-            file_size_mb,
-            "MB"
-        )
-        print(
-            "[UPLOAD ERROR] Thời gian:",
-            f"{elapsed:.1f} giây"
-        )
+        print("[UPLOAD ERROR]", type(e).__name__)
+        print("[UPLOAD ERROR MESSAGE]", str(e))
+        print("[UPLOAD ERROR] Dung lượng:", file_size_mb, "MB")
+        print("[UPLOAD ERROR] Thời gian:", f"{elapsed:.1f} giây")
         print("================================")
 
         try:
@@ -1298,30 +1002,18 @@ async def handle_message(
             )
 
         except Exception as status_error:
-
-            print(
-                "[STATUS ERROR]",
-                status_error
-            )
+            print("[STATUS ERROR]", status_error)
 
     finally:
 
         if file_out and os.path.exists(file_out):
 
             try:
-
                 os.remove(file_out)
-
-                print(
-                    "[FILE] Đã xóa file EPUB tạm."
-                )
+                print("[FILE] Đã xóa file EPUB tạm.")
 
             except Exception as e:
-
-                print(
-                    "[FILE DELETE ERROR]",
-                    e
-                )
+                print("[FILE DELETE ERROR]", e)
 
 
 # ============================================================
@@ -1331,11 +1023,7 @@ async def handle_message(
 def main():
 
     if not BOT_TOKEN:
-
-        print(
-            "❌ Lỗi: Thiếu BOT_TOKEN!"
-        )
-
+        print("❌ Lỗi: Thiếu BOT_TOKEN!")
         return
 
     threading.Thread(
@@ -1346,10 +1034,10 @@ def main():
     upload_request = HTTPXRequest(
         connection_pool_size=4,
         connect_timeout=60,
-        read_timeout=180,
-        write_timeout=180,
+        read_timeout=300,
+        write_timeout=300,
         pool_timeout=60,
-        media_write_timeout=180
+        media_write_timeout=300
     )
 
     polling_request = HTTPXRequest(
@@ -1375,9 +1063,7 @@ def main():
         )
     )
 
-    print(
-        "BOT ĐANG KHỞI ĐỘNG..."
-    )
+    print("BOT ĐANG KHỞI ĐỘNG...")
 
     app.run_polling(
         drop_pending_updates=True
