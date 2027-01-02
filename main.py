@@ -528,8 +528,10 @@ def get_chapter_title(soup, fallback="", url=""):
             str(name or "")
         ).strip()
 
+        name = re.sub(r"\s+", " ", name)
+
         name = re.sub(
-            r"\s*[|–—]\s*(Mê Truyện Chữ|MeTruyenChu|"
+            r"\s*[-|–—]\s*(Mê Truyện Chữ|MeTruyenChu|"
             r"metruyenchu\.org).*$",
             "",
             name,
@@ -538,43 +540,62 @@ def get_chapter_title(soup, fallback="", url=""):
 
         return name.strip(" -|–—")
 
-    selectors = [
+    def is_invalid_title(name):
+
+        normalized = re.sub(
+            r"\s+", " ", str(name or "")
+        ).strip().lower()
+
+        invalid_titles = {
+            "danh sách chương",
+            "danh sach chuong",
+            "danh sách",
+            "mục lục",
+            "trang chủ",
+            "bình luận",
+            "đăng nhập",
+            "đăng ký",
+            "truyện",
+        }
+
+        return (
+            not normalized
+            or normalized in invalid_titles
+            or len(normalized) >= 200
+            or bool(re.search(
+                r"đăng nhập|đăng ký|trang chủ|"
+                r"bình luận|danh sách chương|"
+                r"mê truyện chữ|metruyenchu",
+                normalized,
+                re.I
+            ))
+        )
+
+    # Ưu tiên các thẻ tiêu đề riêng của chương
+
+    specific_selectors = [
         "#chapter-title",
         ".chapter-title",
         ".title-chapter",
         ".reading-title",
         ".chapter-name",
-        ".entry-title",
-        ".post-title",
-        ".truyen-title",
-        ".chapter-heading",
-        "article h1",
-        "h1",
-        "h2"
+        ".chapter-heading"
     ]
 
-    for selector in selectors:
+    for selector in specific_selectors:
 
         element = soup.select_one(selector)
 
-        if not element:
-            continue
+        if element:
 
-        name = clean_title(
-            element.get_text(" ", strip=True)
-        )
-
-        if (
-            name
-            and len(name) < 200
-            and not re.search(
-                r"đăng nhập|bình luận|trang chủ|"
-                r"mê truyện chữ|metruyenchu",
-                name,
-                re.I
+            name = clean_title(
+                element.get_text(" ", strip=True)
             )
-        ):
-            return name
+
+            if not is_invalid_title(name):
+                return name
+
+    # Ưu tiên Open Graph
 
     og_title = soup.find(
         "meta",
@@ -583,10 +604,14 @@ def get_chapter_title(soup, fallback="", url=""):
 
     if og_title and og_title.get("content"):
 
-        name = clean_title(og_title["content"])
+        name = clean_title(
+            og_title["content"]
+        )
 
-        if name and len(name) < 200:
+        if not is_invalid_title(name):
             return name
+
+    # Tiêu đề trang
 
     if soup.title:
 
@@ -594,16 +619,28 @@ def get_chapter_title(soup, fallback="", url=""):
             soup.title.get_text(" ", strip=True)
         )
 
-        if (
-            name
-            and len(name) < 200
-            and not re.search(
-                r"trang chủ|đăng nhập",
-                name,
-                re.I
-            )
-        ):
+        if not is_invalid_title(name):
             return name
+
+    # Kiểm tra h1, h2 nhưng loại bỏ tiêu đề chung
+
+    for selector in [
+        "article h1",
+        "article h2",
+        "h1",
+        "h2"
+    ]:
+
+        for element in soup.select(selector):
+
+            name = clean_title(
+                element.get_text(" ", strip=True)
+            )
+
+            if not is_invalid_title(name):
+                return name
+
+    # Lấy tên chương từ URL nếu HTML không có tên phù hợp
 
     if url:
 
@@ -629,12 +666,19 @@ def get_chapter_title(soup, fallback="", url=""):
             ).strip()
 
             if chapter_name:
-                return f"Chương {number}: {chapter_name}"
+                return (
+                    f"Chương {number}: "
+                    f"{chapter_name}"
+                )
 
             return f"Chương {number}"
 
-    if fallback:
-        return clean_title(fallback)
+    # Tên dự phòng
+
+    fallback = clean_title(fallback)
+
+    if not is_invalid_title(fallback):
+        return fallback
 
     return "Chương chưa rõ tên"
 
@@ -744,9 +788,6 @@ def download_chap(url, fallback_name=""):
     content = container.decode_contents().strip()
 
     # XÓA CÂU QUẢNG BÁ NGUỒN ĐĂNG TRUYỆN
-    # Ví dụ:
-    # Truyện được đăng tải duy nhất tại
-    # https://metruyenchu.org/.../chuong-2-hon-xuoc-quy-xuong
 
     content = re.sub(
         r"Truyện\s+được\s+đăng\s+tải\s+duy\s+nhất\s+tại\s*"
