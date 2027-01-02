@@ -1,3 +1,4 @@
+
 import asyncio
 import os
 import re
@@ -21,6 +22,7 @@ from telegram.ext import (
     MessageHandler,
     filters
 )
+
 
 # ============================================================
 # 1. WEB SERVER CHO RENDER
@@ -195,7 +197,6 @@ def get_chapters(url):
     if "|" in title:
         title = title.split("|")[0].strip()
 
-    # Ảnh bìa
     cover_url = None
 
     og_img = (
@@ -270,10 +271,6 @@ def get_chapters(url):
         )
 
         return story_tokens.issubset(path_tokens)
-
-    # --------------------------------------------------------
-    # HÀM THÊM CHƯƠNG
-    # --------------------------------------------------------
 
     def add_chapter(raw_url, chapter_name=""):
 
@@ -357,9 +354,7 @@ def get_chapters(url):
             "number": number
         }
 
-    # --------------------------------------------------------
     # RIÊNG MUAHECOVE
-    # --------------------------------------------------------
 
     if is_muahecove:
 
@@ -421,15 +416,10 @@ def get_chapters(url):
                 "[MUAHECOVE] Không tìm thấy vùng danh sách chương."
             )
 
-    # --------------------------------------------------------
-    # CÁC WEBSITE KHÁC
-    # --------------------------------------------------------
-
     else:
 
         for tag in soup.find_all(True):
 
-            # Bỏ qua thẻ đã bị giải phóng thuộc tính
             if tag.attrs is None:
                 continue
 
@@ -470,10 +460,6 @@ def get_chapters(url):
             for link in links:
                 link = link.rstrip("),.;]}")
                 add_chapter(link)
-
-    # --------------------------------------------------------
-    # SẮP XẾP CHƯƠNG
-    # --------------------------------------------------------
 
     chapters = list(found.values())
 
@@ -534,16 +520,35 @@ def get_chapters(url):
 # 6. LẤY TÊN CHƯƠNG
 # ============================================================
 
-def get_chapter_title(soup, fallback=""):
+def get_chapter_title(soup, fallback="", url=""):
+
+    def clean_title(name):
+
+        name = html.unescape(
+            str(name or "")
+        ).strip()
+
+        name = re.sub(
+            r"\s*[|–—]\s*(Mê Truyện Chữ|MeTruyenChu|"
+            r"metruyenchu\.org).*$",
+            "",
+            name,
+            flags=re.IGNORECASE
+        )
+
+        return name.strip(" -|–—")
 
     selectors = [
-        "h1.entry-title",
-        ".entry-title",
+        "#chapter-title",
         ".chapter-title",
+        ".title-chapter",
+        ".reading-title",
         ".chapter-name",
+        ".entry-title",
         ".post-title",
+        ".truyen-title",
+        ".chapter-heading",
         "article h1",
-        "article h2",
         "h1",
         "h2"
     ]
@@ -555,40 +560,83 @@ def get_chapter_title(soup, fallback=""):
         if not element:
             continue
 
-        name = element.get_text(" ", strip=True)
+        name = clean_title(
+            element.get_text(" ", strip=True)
+        )
 
         if (
             name
             and len(name) < 200
             and not re.search(
-                r"đăng nhập|bình luận|trang chủ",
+                r"đăng nhập|bình luận|trang chủ|"
+                r"mê truyện chữ|metruyenchu",
                 name,
                 re.I
             )
         ):
-            return html.unescape(name).strip()
+            return name
 
     og_title = soup.find(
-        "meta", property="og:title"
+        "meta",
+        property="og:title"
     )
 
     if og_title and og_title.get("content"):
 
-        name = html.unescape(
-            og_title["content"]
-        ).strip()
+        name = clean_title(og_title["content"])
 
-        if name:
+        if name and len(name) < 200:
             return name
 
     if soup.title:
 
-        name = soup.title.get_text(" ", strip=True)
+        name = clean_title(
+            soup.title.get_text(" ", strip=True)
+        )
 
-        if name:
-            return html.unescape(name).strip()
+        if (
+            name
+            and len(name) < 200
+            and not re.search(
+                r"trang chủ|đăng nhập",
+                name,
+                re.I
+            )
+        ):
+            return name
 
-    return fallback or "Chương chưa rõ tên"
+    if url:
+
+        slug = unquote(
+            urlparse(url).path.rstrip("/").split("/")[-1]
+        )
+
+        match = re.search(
+            r"(?:chuong|chapter)[-_ ]*(\d+)"
+            r"(?:[-_ ]+(.*))?",
+            slug,
+            re.I
+        )
+
+        if match:
+
+            number = match.group(1)
+
+            chapter_name = re.sub(
+                r"[-_]+",
+                " ",
+                match.group(2) or ""
+            ).strip()
+
+            if chapter_name:
+                return f"Chương {number}: {chapter_name}"
+
+            return f"Chương {number}"
+
+    if fallback:
+        return clean_title(fallback)
+
+    return "Chương chưa rõ tên"
 
 
 # ============================================================
@@ -600,26 +648,29 @@ def download_chap(url, fallback_name=""):
     soup = get_content(url)
 
     if not soup:
-        print("Không tải được chương:", url)
+        print("[LỖI] Không tải được chương:", url)
         return None, fallback_name
 
     chapter_title = get_chapter_title(
-        soup, fallback_name
+        soup,
+        fallback_name,
+        url
     )
 
     print("[TÊN CHƯƠNG]", chapter_title)
 
     container = (
-        soup.select_one(".entry-content")
+        soup.select_one("#chapter-content")
+        or soup.select_one("#chapter-c")
+        or soup.select_one(".chapter-content")
         or soup.select_one(".reading-content")
+        or soup.select_one(".entry-content")
         or soup.select_one(".text-left")
         or soup.select_one(".box-chap")
         or soup.select_one(
             ".elementor-widget-theme-post-content"
         )
         or soup.select_one(".post-content")
-        or soup.select_one(".chapter-content")
-        or soup.select_one("#chapter-c")
         or soup.select_one("article")
         or soup.select_one(".post-body")
         or soup.body
@@ -643,12 +694,120 @@ def download_chap(url, fallback_name=""):
     ):
         garbage.decompose()
 
+    current_host = (
+        urlparse(url).hostname or ""
+    ).lower().removeprefix("www.")
+
+    # XÓA LINK DẪN ĐẾN CÁC CHƯƠNG CỦA TRUYỆN
+
+    for a in list(container.find_all("a")):
+
+        href = a.get("href", "")
+
+        if not href:
+            continue
+
+        parsed = urlparse(urljoin(url, href))
+
+        link_host = (
+            parsed.hostname or ""
+        ).lower().removeprefix("www.")
+
+        path = unquote(parsed.path).lower()
+
+        is_chapter_link = (
+            link_host == current_host
+            and (
+                re.search(
+                    r"(?:^|[-_/])chuong[-_/]?\d+",
+                    path,
+                    re.I
+                )
+                or "/chapter/" in path
+                or re.search(
+                    r"(?:^|[-_/])chapter[-_/]?\d+",
+                    path,
+                    re.I
+                )
+                or "phien-ngoai" in path
+                or "phien_ngoai" in path
+                or "ngoai-truyen" in path
+                or "ngoai_truyen" in path
+            )
+        )
+
+        if is_chapter_link:
+            a.decompose()
+        else:
+            a.unwrap()
+
     content = container.decode_contents().strip()
 
-    if not content:
-        content = str(container)
+    # XÓA CÂU QUẢNG BÁ NGUỒN ĐĂNG TRUYỆN
+    # Ví dụ:
+    # Truyện được đăng tải duy nhất tại
+    # https://metruyenchu.org/.../chuong-2-hon-xuoc-quy-xuong
 
-    if not content or not content.strip():
+    content = re.sub(
+        r"Truyện\s+được\s+đăng\s+tải\s+duy\s+nhất\s+tại\s*"
+        r"(?:https?://)?(?:www\.)?metruyenchu\.org"
+        r"/[^\s<>\"']*",
+        "",
+        content,
+        flags=re.IGNORECASE
+    )
+
+    # XÓA URL CHƯƠNG NẾU URL XUẤT HIỆN DƯỚI DẠNG VĂN BẢN THUẦN
+
+    if current_host:
+
+        url_pattern = (
+            r"https?://(?:www\.)?"
+            + re.escape(current_host)
+            + r"/[^\s<>\"']*"
+        )
+
+        def remove_plain_chapter_url(match):
+
+            matched_url = match.group(0).rstrip(
+                ".,;:!?)]}"
+            )
+
+            path = unquote(
+                urlparse(matched_url).path
+            ).lower()
+
+            is_chapter_url = (
+                re.search(
+                    r"(?:^|[-_/])chuong[-_/]?\d+",
+                    path,
+                    re.I
+                )
+                or "/chapter/" in path
+                or re.search(
+                    r"(?:^|[-_/])chapter[-_/]?\d+",
+                    path,
+                    re.I
+                )
+                or "phien-ngoai" in path
+                or "ngoai-truyen" in path
+            )
+
+            if is_chapter_url:
+                return ""
+
+            return match.group(0)
+
+        content = re.sub(
+            url_pattern,
+            remove_plain_chapter_url,
+            content,
+            flags=re.IGNORECASE
+        )
+
+    content = content.strip()
+
+    if not content:
         print("[NỘI DUNG RỖNG]", url)
         return None, chapter_title
 
@@ -697,9 +856,7 @@ def create_epub_file(
                     img_res.content
                 )
 
-                print(
-                    "Đã thiết lập ảnh bìa thành công!"
-                )
+                print("Đã thiết lập ảnh bìa thành công!")
 
         except Exception as e:
             print("Lỗi tải ảnh bìa:", e)
@@ -866,9 +1023,7 @@ async def handle_message(
 
         return
 
-    # ========================================================
     # UPLOAD EPUB
-    # ========================================================
 
     file_size_mb = None
     upload_start = time.monotonic()
